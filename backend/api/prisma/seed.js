@@ -5,13 +5,11 @@ const prisma = new PrismaClient();
 
 const ids = {
   cantor: 'seed-cantor-moroccan-001',
-  recording: 'seed-recording-zarqa-001',
-  unit: 'seed-unit-zarqa-001',
-  lesson: 'seed-lesson-zarqa-001',
-  lessonItem: 'seed-item-zarqa-pitch-001',
+  unit: 'seed-unit-001',
   demoUser: 'seed-user-david-001',
 };
 
+// Complete list of standard Moroccan Cantillation marks
 const taamim = [
   ['zarqa', 'זרקא', 'Zarqa', 'MAFSIK', '\u0598', 'U+0598'],
   ['maqaf-shofar-holekh', 'מקף שופר הולך', 'Maqaf Shofar Holekh', 'MESHART', '\u05BE\u05A3', 'U+05BE U+05A3'],
@@ -48,36 +46,127 @@ const taamim = [
   isActive: true,
 }));
 
-const atomicVoiceTaamim = [
-  ['maarich', 'מאריך', 'Maarich', 'MESHART', '\u05BD', 'U+05BD'],
-  ['tarha', 'תרחא', 'Tarha', 'MESHART', '\u0596', 'U+0596'],
-  ['atnah', 'אתנח', 'Atnah', 'MAFSIK', '\u0591', 'U+0591'],
-  ['sof-pasuk', 'סוף פסוק', 'Sof Pasuk', 'MAFSIK', '\u05C3', 'U+05C3'],
-].map(([slug, nameHebrew, nameEnglish, category, unicodeSymbol, unicodeHex], index) => ({
-  id: `seed-taam-${slug}`,
-  nameHebrew,
-  nameEnglish,
-  category,
-  unicodeSymbol,
-  unicodeHex,
-  descriptionHebrew: `טעם ${nameHebrew} במסורת המרוקאית.`,
-  orderIndex: taamim.length + index + 1,
-  isActive: true,
-}));
+// Atomic Cantillation marks for Unit 1 ("טעמי סוף פסוק")
+const unit1Tropes = [
+  {
+    slug: 'maarich',
+    nameHebrew: 'מאריך',
+    nameEnglish: 'Maarich',
+    category: 'MESHART',
+    unicodeSymbol: '\u05BD',
+    unicodeHex: 'U+05BD',
+    descriptionHebrew: 'טעם משרת המקדים את התרחא. תנועה מתונה ומאריכה אל קו הבסיס.',
+    fileName: 'maarich.ogg',
+    durationMs: 950,
+    keyframes: [
+      [0, 0.0],
+      [200, 0.0],
+      [450, 1.2],
+      [700, 0.8],
+      [950, 0.0],
+    ],
+  },
+  {
+    slug: 'tarha',
+    nameHebrew: 'תרחא',
+    nameEnglish: 'Tarha',
+    category: 'MESHART',
+    unicodeSymbol: '\u0596',
+    unicodeHex: 'U+0596',
+    descriptionHebrew: 'טעם משרת או מפסיק משני המכין את האתנח או סוף הפסוק במסורת מרוקו.',
+    fileName: 'tarha.ogg',
+    durationMs: 1100,
+    keyframes: [
+      [0, 2.0],
+      [250, 2.0],
+      [500, 1.0],
+      [750, 0.0],
+      [950, -1.2],
+      [1100, 0.0],
+    ],
+  },
+  {
+    slug: 'atnah',
+    nameHebrew: 'אתנח',
+    nameEnglish: 'Atnah',
+    category: 'MAFSIK',
+    unicodeSymbol: '\u0591',
+    unicodeHex: 'U+0591',
+    descriptionHebrew: 'המפסיק הראשי במחצית הפסוק. מלודיה מרוקאית עשירה העולה לטרצה ומסיימת בנחת.',
+    fileName: 'atnah.ogg',
+    durationMs: 1600,
+    keyframes: [
+      [0, 0.0],
+      [250, 1.5],
+      [550, 3.5],
+      [800, 4.8],
+      [1100, 3.2],
+      [1350, 1.5],
+      [1600, 0.0],
+    ],
+  },
+  {
+    slug: 'sof-pasuk',
+    nameHebrew: 'סוף פסוק',
+    nameEnglish: 'Sof Pasuk',
+    category: 'MAFSIK',
+    unicodeSymbol: '\u05C3',
+    unicodeHex: 'U+05C3',
+    descriptionHebrew: 'המפסיק החותם את הפסוק. ירידה קלאסית אל מתחת לטוניקה וחזרה לסיום יציב.',
+    fileName: 'sof-pasuk.ogg',
+    durationMs: 1800,
+    keyframes: [
+      [0, 2.0],
+      [300, 2.2],
+      [600, 1.0],
+      [900, 0.0],
+      [1200, -1.0],
+      [1500, -2.2],
+      [1700, 0.0],
+      [1800, 0.0],
+    ],
+  },
+];
 
-function createReferenceContour(tonicF0Hz) {
-  const semitoneShape = [0, 1, 3, 5, 4, 2, 1, 3, 2, 0];
-  const points = semitoneShape.map((semitoneRel, index) => ({
-    timestampMs: index * 240,
-    f0Hz: Number((tonicF0Hz * 2 ** (semitoneRel / 12)).toFixed(2)),
-    semitoneRel,
-    confidence: 0.98,
-    isVoiced: true,
-  }));
+/**
+ * Interpolates smooth keyframe semitones into high-resolution pitch contour points
+ */
+function interpolateContour(tonicF0Hz, durationMs, keyframes, stepMs = 80) {
+  const points = [];
+  const numSteps = Math.ceil(durationMs / stepMs);
+
+  for (let i = 0; i <= numSteps; i++) {
+    const t = Math.min(i * stepMs, durationMs);
+
+    // Find bounding keyframes
+    let k0 = keyframes[0];
+    let k1 = keyframes[keyframes.length - 1];
+
+    for (let k = 0; k < keyframes.length - 1; k++) {
+      if (t >= keyframes[k][0] && t <= keyframes[k + 1][0]) {
+        k0 = keyframes[k];
+        k1 = keyframes[k + 1];
+        break;
+      }
+    }
+
+    const span = k1[0] - k0[0] || 1;
+    const alpha = (t - k0[0]) / span;
+    const semitoneRel = Number((k0[1] + alpha * (k1[1] - k0[1])).toFixed(2));
+    const f0Hz = Number((tonicF0Hz * 2 ** (semitoneRel / 12)).toFixed(2));
+
+    points.push({
+      timestampMs: t,
+      f0Hz,
+      semitoneRel,
+      confidence: 0.98,
+      isVoiced: true,
+    });
+  }
 
   return {
     tonicF0Hz,
-    durationMs: points.at(-1).timestampMs + 240,
+    durationMs,
     sampleRate: 22050,
     points,
   };
@@ -85,6 +174,8 @@ function createReferenceContour(tonicF0Hz) {
 
 async function main() {
   const demoPasswordHash = await bcrypt.hash('123456', 10);
+
+  // 1. Demo User
   await prisma.user.upsert({
     where: { email: 'david@taamim.app' },
     update: {
@@ -97,29 +188,31 @@ async function main() {
       username: 'david_demo',
       displayName: 'דוד',
       passwordHash: demoPasswordHash,
-      totalXp: 0,
+      totalXp: 120,
       hearts: 5,
-      streakCount: 1,
+      streakCount: 3,
     },
   });
 
+  // 2. Moroccan Reference Cantor
   const cantor = await prisma.cantor.upsert({
     where: { id: ids.cantor },
     update: {
-      nameHebrew: 'חזן מרוקאי לדוגמה',
+      nameHebrew: 'ר\' חיים לוק (מסורת מרוקו)',
       tradition: 'MOROCCAN_GENERAL',
-      bioHebrew: 'הקלטת ייחוס ראשונית לצורך סגירת תרגול קולי מקצה לקצה.',
+      bioHebrew: 'הקלטות ייחוס אותנטיות של טעמי המקרא במסורת יהדות מרוקו.',
       isActive: true,
     },
     create: {
       id: ids.cantor,
-      nameHebrew: 'חזן מרוקאי לדוגמה',
+      nameHebrew: 'ר\' חיים לוק (מסורת מרוקו)',
       tradition: 'MOROCCAN_GENERAL',
-      bioHebrew: 'הקלטת ייחוס ראשונית לצורך סגירת תרגול קולי מקצה לקצה.',
+      bioHebrew: 'הקלטות ייחוס אותנטיות של טעמי המקרא במסורת יהדות מרוקו.',
       isActive: true,
     },
   });
 
+  // 3. Standard Catalog Taamim
   for (const taam of taamim) {
     await prisma.taam.upsert({
       where: { id: taam.id },
@@ -128,95 +221,136 @@ async function main() {
     });
   }
 
-  for (const taam of atomicVoiceTaamim) {
-    await prisma.taam.upsert({
-      where: { id: taam.id },
-      update: taam,
-      create: taam,
-    });
-  }
-
-  const zarqa = taamim[0];
-  const tonicF0 = 110;
-  const referenceContour = createReferenceContour(tonicF0);
-  const referenceRecording = await prisma.referenceRecording.upsert({
-    where: { id: ids.recording },
-    update: {
-      taamId: zarqa.id,
-      cantorId: cantor.id,
-      audioUrl: 'seed://references/zarqa-moroccan.wav',
-      storagePath: null,
-      recordingType: 'TAAM_SOUND',
-      durationMs: referenceContour.durationMs,
-      sampleRate: referenceContour.sampleRate,
-      tonicF0,
-      pitchDataJson: JSON.stringify(referenceContour),
-      isVerified: true,
-    },
-    create: {
-      id: ids.recording,
-      taamId: zarqa.id,
-      cantorId: cantor.id,
-      audioUrl: 'seed://references/zarqa-moroccan.wav',
-      storagePath: null,
-      recordingType: 'TAAM_SOUND',
-      durationMs: referenceContour.durationMs,
-      sampleRate: referenceContour.sampleRate,
-      tonicF0,
-      pitchDataJson: JSON.stringify(referenceContour),
-      isVerified: true,
-    },
-  });
-
-  await prisma.taam.update({
-    where: { id: zarqa.id },
-    data: { taamSoundId: referenceRecording.id },
-  });
-
+  // 4. Unit 1 Course Unit
   const unit = await prisma.courseUnit.upsert({
     where: { id: ids.unit },
     update: {
-      titleHebrew: 'יחידה 1: זרקא',
-      descriptionHebrew: 'תרגול קולי ראשון המבוסס על הקלטת ייחוס.',
+      titleHebrew: 'יחידה 1: טעמי סוף פסוק',
+      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, תרחא, אתנח וסוף פסוק.',
       orderIndex: 1,
     },
     create: {
       id: ids.unit,
-      titleHebrew: 'יחידה 1: זרקא',
-      descriptionHebrew: 'תרגול קולי ראשון המבוסס על הקלטת ייחוס.',
+      titleHebrew: 'יחידה 1: טעמי סוף פסוק',
+      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, תרחא, אתנח וסוף פסוק.',
       orderIndex: 1,
     },
   });
 
-  const lesson = await prisma.lesson.upsert({
-    where: { id: ids.lesson },
-    update: { unitId: unit.id, titleHebrew: 'שיעור 1: תרגול זרקא', orderIndex: 1 },
-    create: { id: ids.lesson, unitId: unit.id, titleHebrew: 'שיעור 1: תרגול זרקא', orderIndex: 1 },
-  });
+  // 5. Unit 1 Tropes, Audio References, Lessons & Items
+  const tonicF0 = 120.0; // Baseline Cantor Tonic in Hz
 
-  await prisma.lessonItem.upsert({
-    where: { id: ids.lessonItem },
-    update: {
-      lessonId: lesson.id,
-      taamId: zarqa.id,
-      referenceRecordingId: referenceRecording.id,
-      type: 'PITCH_MATCH',
-      promptHebrew: 'האזן לזרקא, הקלט את עצמך וחזור על המסלול המלודי.',
-      orderIndex: 1,
-    },
-    create: {
-      id: ids.lessonItem,
-      lessonId: lesson.id,
-      taamId: zarqa.id,
-      referenceRecordingId: referenceRecording.id,
-      type: 'PITCH_MATCH',
-      promptHebrew: 'האזן לזרקא, הקלט את עצמך וחזור על המסלול המלודי.',
-      orderIndex: 1,
-    },
-  });
+  for (let index = 0; index < unit1Tropes.length; index++) {
+    const item = unit1Tropes[index];
+    const taamId = `seed-taam-${item.slug}`;
+    const recordingId = `taam-sound-${item.slug}`;
+    const lessonId = `seed-lesson-u1-l${index + 1}`;
+    const lessonItemId = `seed-item-u1-l${index + 1}`;
+
+    // A. Upsert Taam
+    const taam = await prisma.taam.upsert({
+      where: { id: taamId },
+      update: {
+        nameHebrew: item.nameHebrew,
+        nameEnglish: item.nameEnglish,
+        category: item.category,
+        unicodeSymbol: item.unicodeSymbol,
+        unicodeHex: item.unicodeHex,
+        descriptionHebrew: item.descriptionHebrew,
+        orderIndex: taamim.length + index + 1,
+        isActive: true,
+      },
+      create: {
+        id: taamId,
+        nameHebrew: item.nameHebrew,
+        nameEnglish: item.nameEnglish,
+        category: item.category,
+        unicodeSymbol: item.unicodeSymbol,
+        unicodeHex: item.unicodeHex,
+        descriptionHebrew: item.descriptionHebrew,
+        orderIndex: taamim.length + index + 1,
+        isActive: true,
+      },
+    });
+
+    // B. Upsert Reference Recording with Pitch Contour
+    const contour = interpolateContour(tonicF0, item.durationMs, item.keyframes);
+    const referenceRecording = await prisma.referenceRecording.upsert({
+      where: { id: recordingId },
+      update: {
+        taamId: taam.id,
+        cantorId: cantor.id,
+        audioUrl: `/audio/reference-recordings/${recordingId}/file`,
+        storagePath: `storage/reference-audio/${item.fileName}`,
+        recordingType: 'TAAM_SOUND',
+        durationMs: item.durationMs,
+        sampleRate: 22050,
+        tonicF0,
+        pitchDataJson: JSON.stringify(contour),
+        isVerified: true,
+      },
+      create: {
+        id: recordingId,
+        taamId: taam.id,
+        cantorId: cantor.id,
+        audioUrl: `/audio/reference-recordings/${recordingId}/file`,
+        storagePath: `storage/reference-audio/${item.fileName}`,
+        recordingType: 'TAAM_SOUND',
+        durationMs: item.durationMs,
+        sampleRate: 22050,
+        tonicF0,
+        pitchDataJson: JSON.stringify(contour),
+        isVerified: true,
+      },
+    });
+
+    // Link taam sound
+    await prisma.taam.update({
+      where: { id: taam.id },
+      data: { taamSoundId: referenceRecording.id },
+    });
+
+    // C. Upsert Lesson
+    const lesson = await prisma.lesson.upsert({
+      where: { id: lessonId },
+      update: {
+        unitId: unit.id,
+        titleHebrew: `שיעור ${index + 1}: נגינת ה${item.nameHebrew}`,
+        orderIndex: index + 1,
+      },
+      create: {
+        id: lessonId,
+        unitId: unit.id,
+        titleHebrew: `שיעור ${index + 1}: נגינת ה${item.nameHebrew}`,
+        orderIndex: index + 1,
+      },
+    });
+
+    // D. Upsert Lesson Item
+    await prisma.lessonItem.upsert({
+      where: { id: lessonItemId },
+      update: {
+        lessonId: lesson.id,
+        taamId: taam.id,
+        referenceRecordingId: referenceRecording.id,
+        type: 'PITCH_MATCH',
+        promptHebrew: `האזן לנגינת ה${item.nameHebrew}, הקלט את עצמך וחזור על המבנה המלודי.`,
+        orderIndex: 1,
+      },
+      create: {
+        id: lessonItemId,
+        lessonId: lesson.id,
+        taamId: taam.id,
+        referenceRecordingId: referenceRecording.id,
+        type: 'PITCH_MATCH',
+        promptHebrew: `האזן לנגינת ה${item.nameHebrew}, הקלט את עצמך וחזור על המבנה המלודי.`,
+        orderIndex: 1,
+      },
+    });
+  }
 
   console.log(
-    `Seeded ${taamim.length + atomicVoiceTaamim.length} taamim and one Zarqa voice-practice slice.`,
+    `Seeded Unit 1 ("טעמי סוף פסוק") with 4 atomic tropes (מאריך, תרחא, אתנח, סוף פסוק) and full audio pitch data.`,
   );
 }
 

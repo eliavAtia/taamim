@@ -1,15 +1,31 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, ViewStyle, TextStyle } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  ViewStyle,
+  Image,
+} from 'react-native';
 import { theme } from '../../theme';
 import { FONTS } from '../../constants/fonts';
 import { getTropeSign } from '../../utils/lessonBuilder';
+import {
+  getTropeAssets,
+  HybridImageSource,
+  resolveHybridImageSource,
+} from '../../constants/tropeAssets';
+import { API_BASE_URL } from '../../config/api';
 
 export type TropeCardStatus = 'default' | 'selected' | 'correct' | 'wrong';
-export type TropeCardDisplayMode = 'full' | 'nameOnly' | 'symbolOnly';
+export type TropeCardDisplayMode = 'full' | 'nameOnly' | 'symbolOnly' | 'wordOnly';
 
 interface TropeCardProps {
   name: string;
   sign?: string;
+  symbolImage?: HybridImageSource;
+  wordImage?: HybridImageSource;
+  wordImageUrl?: string;
   status?: TropeCardStatus;
   disabled?: boolean;
   onPress?: () => void;
@@ -21,6 +37,9 @@ interface TropeCardProps {
 export const TropeCard: React.FC<TropeCardProps> = ({
   name,
   sign,
+  symbolImage,
+  wordImage,
+  wordImageUrl,
   status = 'default',
   disabled = false,
   onPress,
@@ -29,6 +48,11 @@ export const TropeCard: React.FC<TropeCardProps> = ({
   style,
 }) => {
   const displaySign = (sign ?? getTropeSign(name)).normalize('NFC');
+  const resolvedAssets = getTropeAssets(name);
+  const activeSymbolImage =
+    resolveHybridImageSource(symbolImage, API_BASE_URL) ?? resolvedAssets?.symbol;
+  const activeWordImage =
+    resolveHybridImageSource(wordImage ?? wordImageUrl, API_BASE_URL) ?? resolvedAssets?.word;
 
   const cardStyle = () => {
     switch (status) {
@@ -67,22 +91,66 @@ export const TropeCard: React.FC<TropeCardProps> = ({
     }
   };
 
+  // Show full word graphic in INTRO stage (large size) or explicit wordOnly mode
+  const showIntroWordImage =
+    (displayMode === 'wordOnly' || (size === 'lg' && displayMode === 'full')) &&
+    Boolean(activeWordImage);
+
   return (
     <TouchableOpacity
       style={[styles.baseCard, sizeStyle(), cardStyle(), disabled && styles.disabled, style]}
       disabled={disabled || !onPress}
       onPress={onPress}
       activeOpacity={0.8}
+      accessibilityLabel={name}
     >
-      {displayMode !== 'nameOnly' && Boolean(displaySign) && (
-        <View style={styles.signWrapper}>
-          <Text style={[styles.signText, size === 'sm' && styles.signTextSm, size === 'lg' && styles.signTextLg]}>
-            {displaySign}
-          </Text>
+      {/* Intro Stage / Word Mode: Full Word Graphic */}
+      {showIntroWordImage && (
+        <View style={styles.wordImageContainer}>
+          <Image
+            source={activeWordImage!}
+            style={styles.wordImage}
+            resizeMode="contain"
+          />
         </View>
       )}
-      {displayMode !== 'symbolOnly' && (
-        <Text style={[styles.nameText, size === 'sm' && styles.nameTextSm, size === 'lg' && styles.nameTextLg, nameTextStyle()]}>
+
+      {/* Symbol Graphics / Unicode Mark */}
+      {displayMode !== 'nameOnly' && displayMode !== 'wordOnly' && !showIntroWordImage && (
+        <View
+          style={[
+            styles.signWrapper,
+            displayMode === 'symbolOnly' && styles.signWrapperCentered,
+          ]}
+        >
+          {activeSymbolImage ? (
+            <Image
+              source={activeSymbolImage}
+              style={[
+                styles.symbolImage,
+                size === 'sm' && styles.symbolImageSm,
+                size === 'lg' && styles.symbolImageLg,
+              ]}
+              resizeMode="contain"
+            />
+          ) : Boolean(displaySign) ? (
+            <Text style={[styles.signText, size === 'sm' && styles.signTextSm, size === 'lg' && styles.signTextLg]}>
+              {displaySign}
+            </Text>
+          ) : null}
+        </View>
+      )}
+
+      {/* Trope Name */}
+      {displayMode !== 'symbolOnly' && displayMode !== 'wordOnly' && (
+        <Text
+          style={[
+            styles.nameText,
+            size === 'sm' && styles.nameTextSm,
+            size === 'lg' && styles.nameTextLg,
+            nameTextStyle(),
+          ]}
+        >
           {name}
         </Text>
       )}
@@ -111,13 +179,15 @@ const styles = StyleSheet.create({
   },
   sizeMd: {
     minWidth: 140,
+    minHeight: 110,
     paddingVertical: theme.spacing.md,
     paddingHorizontal: theme.spacing.lg,
   },
   sizeLg: {
-    minWidth: 180,
+    width: 280,
+    minHeight: 168,
     paddingVertical: theme.spacing.lg,
-    paddingHorizontal: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.lg,
   },
   defaultCard: {
     backgroundColor: theme.colors.surface,
@@ -140,12 +210,39 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.errorDark,
   },
   disabled: {
-    opacity: 0.65,
+    opacity: 0.85,
   },
   signWrapper: {
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: theme.spacing.xs,
+    minHeight: 48,
+  },
+  signWrapperCentered: {
+    marginBottom: 0,
+  },
+  symbolImage: {
+    width: 64,
+    height: 48,
+  },
+  symbolImageSm: {
+    width: 44,
+    height: 32,
+  },
+  symbolImageLg: {
+    width: 90,
+    height: 64,
+  },
+  wordImageContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.spacing.sm,
+    width: 220,
+    height: 92,
+  },
+  wordImage: {
+    width: 220,
+    height: 92,
   },
   signText: {
     fontFamily: FONTS.CANTILLATION,
@@ -169,6 +266,7 @@ const styles = StyleSheet.create({
   },
   nameTextLg: {
     fontSize: theme.typography.sizes.lg,
+    fontWeight: 'bold',
   },
   defaultText: {
     color: theme.colors.textPrimary,

@@ -1,12 +1,12 @@
 /**
- * Typography: rounded UI font (Varela Round, Hebrew support) + cantillation font for verses
+ * Typography: system Hebrew UI font + cantillation font for verses
  */
 import { FONTS } from '../constants/fonts';
 
 export const typography = {
   fonts: {
-    regular: 'VarelaRound_400Regular',
-    bold: 'VarelaRound_400Regular', // Varela Round ships a single weight
+    regular: FONTS.HEBREW_REGULAR,
+    bold: FONTS.HEBREW_BOLD,
     cantillation: FONTS.CANTILLATION,
   },
   sizes: {

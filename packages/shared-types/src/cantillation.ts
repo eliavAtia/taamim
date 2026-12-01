@@ -29,6 +29,9 @@ export interface TaamDefinition {
   category: CantillationCategory;
   unicodeSymbol: string;      // Unicode mark (U+0591 to U+05AF)
   unicodeHex: string;         // e.g. "U+0598"
+  symbolAssetKey?: string;    // Key/slug for local asset mapping (e.g. 'zarqa')
+  symbolImageUrl?: string;    // Remote or local URL/path to isolated trope symbol image
+  wordImageUrl?: string;      // Remote or local URL/path to full-word illustration image
   descriptionHebrew: string;  // תיאור הטעם ואופן הנגינה במסורת מרוקו
   orderIndex: number;
 }

@@ -1,3 +1,8 @@
+/**
+ * מסך כניסה והרשמה (Login & Registration Screen).
+ * מעוצב בסגנון אותנטי בהשראת מסורת קזבלנקה, פאס ומרקש (עיטור כתר מרוקאי וזהב).
+ * תומך בהתחברות רגילה, פתיחת חשבון חדש, וכפתור "כניסת דמו מהירה" (Demo Mode) לבדיקות ללא צורך בהקלדה.
+ */
 import React, { useState } from 'react';
 import {
   StyleSheet,
@@ -14,19 +19,23 @@ import {
 import { theme } from '../theme';
 import { useAuth } from '../context/AuthContext';
 
-// Ensure RTL
+// אכיפת תצוגת RTL מלאה
 if (!I18nManager.isRTL) {
   I18nManager.forceRTL(true);
 }
 
 export const LoginScreen: React.FC = () => {
-  const { login, register, isLoading } = useAuth();
+  const { login, register, loginAsDemo, isLoading } = useAuth();
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [email, setEmail] = useState('david@taamim.app');
   const [password, setPassword] = useState('123456');
   const [displayName, setDisplayName] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  /**
+   * שליחת טופס התחברות או הרשמה:
+   * בודק תקינות שדות ושולח בקשת אימות לשרת ה-API.
+   */
   const handleSubmit = async () => {
     setErrorMessage(null);
     if (!email || !password) {
@@ -179,6 +188,14 @@ export const LoginScreen: React.FC = () => {
               </Text>
             )}
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.demoButton}
+            onPress={loginAsDemo}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.demoButtonText}>⚡ כניסה מיידית לבדיקה (דמו)</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Footer info */}
@@ -201,7 +218,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.xl,
     justifyContent: 'center',
-    minHeight: '100%',
+    flexGrow: 1,
   },
   brandContainer: {
     alignItems: 'center',
@@ -332,6 +349,22 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.sizes.md,
     fontWeight: theme.typography.weights.bold,
     color: theme.colors.textOnGold,
+  },
+  demoButton: {
+    marginTop: theme.spacing.md,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1.5,
+    borderColor: '#38BDF8',
+    borderRadius: theme.borderRadius.lg,
+    paddingVertical: theme.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  demoButtonText: {
+    fontFamily: theme.typography.fonts.regular,
+    fontSize: theme.typography.sizes.sm,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0284C7',
   },
   footerContainer: {
     marginTop: theme.spacing.xl,

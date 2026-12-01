@@ -1,4 +1,11 @@
-import React, { useEffect, useState, useMemo } from 'react';
+/**
+ * מסך התרגול האינטראקטיבי המרכזי (Interactive Practice Screen).
+ * מנהל את לולאת התרגול המלאה (Core Practice Loop):
+ * 1. שלב היכרות (INTRO): האזנה לחזן, צפייה בקו הגובה (Pitch Contour) ותרגול קולי במיקרופון (DTW).
+ * 2. שלב זיהוי שמיעתי וויזואלי (CHOOSE_TROPE): בחירת שם הטעם הנכון לפי הצליל או הסימן.
+ * 3. שלב השלמת רצף טעמים (COMPLETE_SEQUENCE): הבנת ההקשר התחבירי של שרשרת הטעמים בפסוק.
+ */
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View, SafeAreaView, TouchableOpacity } from 'react-native';
 import { theme } from '../theme';
 import { useAuth } from '../context/AuthContext';
@@ -13,11 +20,25 @@ import {
 } from '../utils/lessonBuilder';
 import { API_ENDPOINTS } from '../config/api';
 
+interface TaamSoundRecord {
+  id: string;
+  audioUrl?: string;
+  durationMs?: number;
+  pitchDataJson?: string | Record<string, any>;
+}
+
+interface TaamRecord {
+  nameHebrew: string;
+  wordImageUrl?: string | null;
+  symbolImageUrl?: string | null;
+  taamSound?: TaamSoundRecord | null;
+}
+
 interface PracticeScreenProps {
-  title: string;
-  unitId?: number;
-  lessonId?: number;
-  onBack: () => void;
+  title: string;       // כותרת השיעור המוצגת למעלה
+  unitId?: number;     // מספר יחידה (ברירת מחדל: 1)
+  lessonId?: number;   // מספר שיעור (ברירת מחדל: 1)
+  onBack: () => void;  // חזרה למפת השיעורים
 }
 
 export const PracticeScreen: React.FC<PracticeScreenProps> = ({
@@ -26,7 +47,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   lessonId = 1,
   onBack,
 }) => {
-  const { user } = useAuth();
+  const { user, deductHeart, completeLesson, syncUserStats } = useAuth();
   const [hearts, setHearts] = useState(user?.hearts ?? 5);
 
   const sessionExercises = useMemo(() => {
@@ -40,17 +61,65 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [status, setStatus] = useState<ExerciseStatus>('idle');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [taamSound, setTaamSound] = useState<
-    { id: string; audioUrl?: string } | undefined
-  >();
+  const [activeTaam, setActiveTaam] = useState<TaamRecord | undefined>();
+  const hasSyncedCompletionRef = useRef(false);
+
   const currentExercise = sessionExercises[currentIndex];
+  const taamSound = activeTaam?.taamSound ?? undefined;
+  const activeAudioUrl = currentExercise?.audioUrl ?? taamSound?.audioUrl;
+
+  useEffect(() => {
+    if (typeof user?.hearts === 'number') {
+      setHearts(user.hearts);
+    }
+  }, [user?.hearts]);
+
+  useEffect(() => {
+    hasSyncedCompletionRef.current = false;
+  }, [unitId, lessonId]);
+
+  useEffect(() => {
+    if (currentIndex >= sessionExercises.length && !hasSyncedCompletionRef.current) {
+      hasSyncedCompletionRef.current = true;
+      void completeLesson(unitId, lessonId, 20);
+    }
+  }, [completeLesson, currentIndex, lessonId, sessionExercises.length, unitId]);
+
+  const { referencePoints, referenceDurationMs } = useMemo(() => {
+    if (!taamSound?.pitchDataJson) {
+      return { referencePoints: [], referenceDurationMs: taamSound?.durationMs ?? 2000 };
+    }
+
+    try {
+      const parsed =
+        typeof taamSound.pitchDataJson === 'string'
+          ? JSON.parse(taamSound.pitchDataJson)
+          : taamSound.pitchDataJson;
+
+      const rawPoints: any[] = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.points)
+        ? parsed.points
+        : [];
+
+      const points = rawPoints.map((pt) => ({
+        timestampMs: Number(pt.timestampMs || 0),
+        semitoneRel: Number(pt.semitoneRel || 0),
+      }));
+
+      const duration = Number(parsed?.durationMs || taamSound.durationMs || 2000);
+      return { referencePoints: points, referenceDurationMs: duration };
+    } catch {
+      return { referencePoints: [], referenceDurationMs: taamSound?.durationMs ?? 2000 };
+    }
+  }, [taamSound]);
 
   useEffect(() => {
     let isActive = true;
 
     const loadTaamSound = async () => {
       if (!currentExercise?.answer) {
-        setTaamSound(undefined);
+        setActiveTaam(undefined);
         return;
       }
 
@@ -58,15 +127,15 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
         const response = await fetch(API_ENDPOINTS.taamim.list);
         if (!response.ok) throw new Error('Failed to load taamim');
 
-        const taamim: Array<{
-          nameHebrew: string;
-          taamSound?: { id: string; audioUrl?: string } | null;
-        }> = await response.json();
-        const taam = taamim.find((item) => item.nameHebrew === currentExercise.answer);
+        const taamim: TaamRecord[] = await response.json();
+        const taam = taamim.find(
+          (item) => item.nameHebrew.normalize('NFC') === currentExercise.answer.normalize('NFC'),
+        );
 
-        if (isActive) setTaamSound(taam?.taamSound ?? undefined);
-      } catch {
-        if (isActive) setTaamSound(undefined);
+        if (isActive) setActiveTaam(taam);
+      } catch (err) {
+        console.warn('Failed to load taam sound:', API_ENDPOINTS.taamim.list, err);
+        if (isActive) setActiveTaam(undefined);
       }
     };
 
@@ -129,7 +198,11 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
         setStatus('correct');
       } else {
         setStatus('wrong');
-        setHearts((h) => Math.max(0, h - 1));
+        if (user) {
+          void deductHeart().then(setHearts);
+        } else {
+          setHearts((h) => Math.max(0, h - 1));
+        }
       }
       return;
     }
@@ -178,13 +251,14 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
         <View style={styles.introContainer}>
           <TropeCard
             name={currentExercise.answer}
+            wordImageUrl={currentExercise.wordImageUrl ?? activeTaam?.wordImageUrl ?? undefined}
             size="lg"
             status="selected"
             style={styles.introCard}
           />
           <View style={styles.audioWrapper}>
             <AudioPlayerButton
-              audioUrl={taamSound?.audioUrl}
+              audioUrl={activeAudioUrl}
               isPlaying={isPlayingAudio}
               onPress={handlePlayAudio}
             />
@@ -192,6 +266,13 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
           <VoicePracticePanel
             userId={user?.id}
             referenceRecordingId={taamSound?.id}
+            referencePoints={referencePoints}
+            durationMs={referenceDurationMs}
+            onEvaluated={(evalResult) => {
+              if (user && evalResult.xpEarned) {
+                syncUserStats({ totalXp: user.totalXp + evalResult.xpEarned });
+              }
+            }}
           />
           <Text style={styles.introHelperText}>הקשב היטב למנגינת הטעם</Text>
         </View>
@@ -229,6 +310,47 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
                   name={option}
                   size="md"
                   displayMode="nameOnly"
+                  status={cardStatus}
+                  onPress={() => handleSelectOption(option)}
+                  disabled={status === 'correct'}
+                  style={styles.gridCard}
+                />
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {/* 2B. LISTEN_CHOOSE_SYMBOL Reverse Stage (Audio -> Symbol) */}
+      {currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL' && (
+        <View style={styles.chooseContainer}>
+          <View style={styles.promptWrapper}>
+            <Text style={styles.promptText}>
+              {currentExercise.prompt ?? 'איזה סימן טעם שמעת?'}
+            </Text>
+            <AudioPlayerButton
+              audioUrl={activeAudioUrl}
+              isPlaying={isPlayingAudio}
+              onPress={handlePlayAudio}
+            />
+          </View>
+
+          <View style={styles.optionsGrid}>
+            {currentExercise.options.map((option) => {
+              const isSelected = selectedOption === option;
+              let cardStatus: 'default' | 'selected' | 'correct' | 'wrong' = 'default';
+              if (isSelected) {
+                if (status === 'correct') cardStatus = 'correct';
+                else if (status === 'wrong') cardStatus = 'wrong';
+                else cardStatus = 'selected';
+              }
+
+              return (
+                <TropeCard
+                  key={option}
+                  name={option}
+                  size="md"
+                  displayMode="symbolOnly"
                   status={cardStatus}
                   onPress={() => handleSelectOption(option)}
                   disabled={status === 'correct'}
@@ -290,6 +412,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
                   key={option}
                   name={option}
                   size="sm"
+                  displayMode="symbolOnly"
                   status={cardStatus}
                   onPress={() => handleSelectOption(option)}
                   disabled={status === 'correct'}

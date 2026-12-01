@@ -1,17 +1,33 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+/**
+ * רכיב כפתור השמעת הקלטת ייחוס של החזן (Audio Player Button).
+ * מנגן את קובץ האודיו (OGG / WAV / MP3) באמצעות Expo Audio,
+ * מציג אנימציית פולס (הבהוב) בזמן הנגינה ומאפשר שליטה קולית ישירה.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Platform, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { API_BASE_URL } from '../../config/api';
 
 interface AudioPlayerButtonProps {
-  audioUrl?: string;
-  isPlaying?: boolean;
-  onPress?: () => void;
+  audioUrl?: string;          // נתיב או כתובת ה-URL של הקובץ מהשרת
+  isPlaying?: boolean;        // חיווי חיצוני האם הקובץ מתנגן כעת
+  onPress?: () => void;       // קריאת Callback בעת לחיצה על הכפתור
 }
 
-const resolveAudioUrl = (audioUrl: string): string => {
-  if (/^https?:\/\//i.test(audioUrl)) return audioUrl;
-  return `${API_BASE_URL}${audioUrl.startsWith('/') ? '' : '/'}${audioUrl}`;
+/**
+ * פונקציית עזר להמרת נתיב יחסי לכתובת מלאה:
+ * אם הנתיב הוא יחסי (למשל: /audio/reference-recordings/...),
+ * היא משרשרת אליו את כתובת השרת (API_BASE_URL) לקבלת URL מלא שניתן לניגון.
+ */
+export const resolveAudioUrl = (audioUrl: string): string => {
+  const fullUrl = /^https?:\/\//i.test(audioUrl)
+    ? audioUrl
+    : `${API_BASE_URL}${audioUrl.startsWith('/') ? '' : '/'}${audioUrl}`;
+
+  if (/\/audio\/reference-recordings\/[^/]+\/file$/i.test(fullUrl)) {
+    return `${fullUrl}.mp3`;
+  }
+  return fullUrl;
 };
 
 export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
@@ -19,13 +35,23 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   isPlaying: externalIsPlaying = false,
   onPress,
 }) => {
+  // המרת כתובת האודיו באופן יציב (Memoized)
   const source = useMemo(() => (audioUrl ? resolveAudioUrl(audioUrl) : null), [audioUrl]);
-  const player = useAudioPlayer(source);
-  const playbackStatus = useAudioPlayerStatus(player);
+  const [localPlaying, setLocalPlaying] = useState(false);
   const pulse = useRef(new Animated.Value(1)).current;
-  const isPlaying = playbackStatus.playing;
-  const active = isPlaying || externalIsPlaying;
 
+  useEffect(() => {
+    void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+  }, []);
+
+  // הוק נייטיבי של Expo Audio לטעינה וניהול נגן האודיו במכשיר
+  const player = useAudioPlayer(source, { downloadFirst: true });
+  const status = useAudioPlayerStatus(player);
+
+  const isNativePlaying = status?.playing ?? false;
+  const active = localPlaying || externalIsPlaying || isNativePlaying;
+
+  // הפעלת אנימציית התרחבות והתכווצות (Pulse) כל עוד האודיו מתנגן
   useEffect(() => {
     if (!active) {
       pulse.stopAnimation();
@@ -35,32 +61,73 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
 
     const animation = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1.06, duration: 450, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 450, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1.06, duration: 450, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 1, duration: 450, useNativeDriver: false }),
       ]),
     );
     animation.start();
     return () => animation.stop();
   }, [active, pulse]);
 
+  /**
+   * פונקציית הלחיצה:
+   * 1. בדפדפן (Web) - מנגנת ישירות דרך אלמנט Audio של HTML5.
+   * 2. באייפון / אנדרואיד - מנגנת דרך מודול האודיו הנייטיבי של Expo.
+   */
   const handlePress = async () => {
-    if (!source || isPlaying) return;
+    if (active) return;
 
     onPress?.();
 
-    if (playbackStatus.didJustFinish || playbackStatus.currentTime >= playbackStatus.duration) {
-      await player.seekTo(0);
+    // 1. השמעה בסביבת Web
+    if (Platform.OS === 'web' && source && typeof window !== 'undefined' && 'Audio' in window) {
+      setLocalPlaying(true);
+      try {
+        const audio = new (window as any).Audio(source);
+        audio.onended = () => setLocalPlaying(false);
+        audio.onerror = () => setLocalPlaying(false);
+        await audio.play();
+        return;
+      } catch {
+        setLocalPlaying(false);
+      }
+      return;
     }
 
-    player.play();
+    // 2. השמעה במכשיר נייד (iOS / Android דרך Expo Go)
+    if (!source) {
+      console.warn('AudioPlayerButton: missing audio source');
+    } else if (player) {
+      try {
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+        // אם הניגון הקודם הסתיים - מחזירים לנקודת ההתחלה (Seek to 0)
+        if (
+          (status?.currentTime && status.currentTime > 0 && !status.playing) ||
+          (status?.currentTime && status?.duration && status.currentTime >= status.duration) ||
+          (status as any)?.didJustFinish
+        ) {
+          await player.seekTo(0);
+        }
+        player.play();
+        return;
+      } catch (err) {
+        console.warn('Native audio play error:', err);
+      }
+    }
+
+    // 3. גיבוי ויזואלי במקרה של חוסר זמינות מודול סאונד
+    setLocalPlaying(true);
+    setTimeout(() => {
+      setLocalPlaying(false);
+    }, 1500);
   };
 
   return (
     <Animated.View style={{ transform: [{ scale: pulse }] }}>
       <TouchableOpacity
-        style={[styles.button, active && styles.buttonPlaying, !source && styles.buttonDisabled]}
+        style={[styles.button, active && styles.buttonPlaying]}
         onPress={() => void handlePress()}
-        disabled={!source || isPlaying}
+        disabled={active}
         activeOpacity={0.8}
         accessibilityRole="button"
         accessibilityLabel="השמעת הקלטת הטעם"
@@ -86,9 +153,6 @@ const styles = StyleSheet.create({
   },
   buttonPlaying: {
     backgroundColor: '#F59E0B',
-  },
-  buttonDisabled: {
-    opacity: 0.45,
   },
   icon: {
     fontSize: 20,

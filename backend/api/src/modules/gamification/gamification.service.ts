@@ -124,4 +124,56 @@ export class GamificationService {
       return [];
     }
   }
+
+  /**
+   * Marks a lesson as completed, updates XP/streak, and persists UserProgress when lesson exists
+   */
+  async completeLesson(
+    userId: string,
+    lessonId: string,
+    xpPoints: number = 20,
+    score: number = 100,
+  ) {
+    const updatedUser = await this.addXp(userId, xpPoints);
+    let progress = null;
+
+    const lesson = await this.prisma.lesson?.findUnique({ where: { id: lessonId } });
+    if (lesson) {
+      const stars = score >= 90 ? 3 : score >= 75 ? 2 : 1;
+      progress = await this.prisma.userProgress.upsert({
+        where: { userId_lessonId: { userId, lessonId } },
+        update: {
+          status: 'COMPLETED',
+          stars,
+          highScore: score,
+          completedAt: new Date(),
+        },
+        create: {
+          userId,
+          lessonId,
+          status: 'COMPLETED',
+          stars,
+          highScore: score,
+          completedAt: new Date(),
+        },
+      });
+    }
+
+    return {
+      user: updatedUser,
+      xpEarned: xpPoints,
+      lessonId,
+      progress,
+    };
+  }
+
+  /**
+   * Retrieves completed/unlocked lesson progress records for a user
+   */
+  async getUserProgress(userId: string) {
+    return this.prisma.userProgress.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
 }

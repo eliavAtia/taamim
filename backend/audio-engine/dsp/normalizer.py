@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.ndimage import median_filter
 from typing import Any, Dict, List, Optional, Tuple
 
 def compute_median_tonic(f0_series: np.ndarray, voiced_mask: np.ndarray) -> float:
@@ -6,7 +7,7 @@ def compute_median_tonic(f0_series: np.ndarray, voiced_mask: np.ndarray) -> floa
     Computes the baseline tonic F0 (Median fundamental frequency of voiced frames).
     Filters out silence and unvoiced noise.
     """
-    voiced_f0 = f0_series[voiced_mask & (f0_series > 50.0) & (f0_series < 800.0)]
+    voiced_f0 = f0_series[voiced_mask & (f0_series > 65.0) & (f0_series < 600.0)]
     if len(voiced_f0) == 0:
         return 220.0  # Fallback default tonic (A3)
     return float(np.median(voiced_f0))
@@ -72,3 +73,21 @@ def strip_silent_edges(
         voiced_mask[start_idx:end_idx],
         times_ms[start_idx:end_idx],
     )
+
+
+def smooth_semitone_contour(values: List[float], window_size: int = 3) -> np.ndarray:
+    """Suppresses single-frame pYIN glitches while preserving cantillation slides and vibrato."""
+    arr = np.asarray(values, dtype=np.float32)
+    if len(arr) < window_size or window_size < 3:
+        return arr
+    return median_filter(arr, size=window_size, mode="nearest")
+
+
+def trim_unvoiced_points(points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Strips leading and trailing unvoiced frames from structured contour point lists."""
+    voiced_indices = [
+        idx for idx, point in enumerate(points) if point.get("isVoiced", True)
+    ]
+    if not voiced_indices:
+        return []
+    return points[voiced_indices[0] : voiced_indices[-1] + 1]

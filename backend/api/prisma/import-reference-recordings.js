@@ -73,7 +73,7 @@ async function main() {
 
     const contour = extractPitch(pythonExecutable, audioPath);
     const recordingId = `taam-sound-${input.slug}`;
-    const storagePath = path.relative(apiRoot, audioPath);
+    const storagePath = path.relative(apiRoot, audioPath).replace(/\\/g, '/');
 
     await prisma.$transaction(async (tx) => {
       const recording = await tx.referenceRecording.upsert({

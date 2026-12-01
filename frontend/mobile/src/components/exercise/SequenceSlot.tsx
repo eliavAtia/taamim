@@ -1,14 +1,28 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  ViewStyle,
+  Image,
+} from 'react-native';
 import { theme } from '../../theme';
 import { FONTS } from '../../constants/fonts';
 import { getTropeSign } from '../../utils/lessonBuilder';
+import {
+  getTropeAssets,
+  HybridImageSource,
+  resolveHybridImageSource,
+} from '../../constants/tropeAssets';
+import { API_BASE_URL } from '../../config/api';
 
 export type SequenceSlotStatus = 'empty' | 'active' | 'filled' | 'correct' | 'wrong';
 
 interface SequenceSlotProps {
   label?: string;
   sign?: string;
+  symbolImage?: HybridImageSource;
   isPlaceholder?: boolean;
   status?: SequenceSlotStatus;
   disabled?: boolean;
@@ -19,6 +33,7 @@ interface SequenceSlotProps {
 export const SequenceSlot: React.FC<SequenceSlotProps> = ({
   label,
   sign,
+  symbolImage,
   isPlaceholder = false,
   status = 'filled',
   disabled = false,
@@ -27,6 +42,9 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = ({
 }) => {
   const isQuestion = isPlaceholder || !label;
   const displaySign = (!isQuestion && label ? (sign ?? getTropeSign(label)) : '').normalize('NFC');
+  const resolvedAssets = label ? getTropeAssets(label) : undefined;
+  const activeSymbolImage =
+    resolveHybridImageSource(symbolImage, API_BASE_URL) ?? resolvedAssets?.symbol;
 
   const containerStyle = () => {
     if (isQuestion) {
@@ -66,15 +84,23 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = ({
       disabled={disabled || !onPress}
       onPress={onPress}
       activeOpacity={0.8}
+      accessibilityLabel={isQuestion ? 'טעם חסר ברצף' : label}
     >
       {isQuestion ? (
         <Text style={[styles.baseText, textStyle()]}>[ ? ]</Text>
       ) : (
         <View style={styles.contentRow}>
-          {Boolean(displaySign) && (
+          {activeSymbolImage ? (
+            <Image
+              source={activeSymbolImage}
+              style={styles.slotSymbolImage}
+              resizeMode="contain"
+            />
+          ) : Boolean(displaySign) ? (
             <Text style={styles.signText}>{displaySign}</Text>
+          ) : (
+            <Text style={[styles.baseText, textStyle()]}>[{label}]</Text>
           )}
-          <Text style={[styles.baseText, textStyle()]}>[{label}]</Text>
         </View>
       )}
     </TouchableOpacity>
@@ -85,8 +111,8 @@ const fontRegular = theme.typography.fonts.regular;
 
 const styles = StyleSheet.create({
   baseSlot: {
-    minHeight: 52,
-    minWidth: 96,
+    minHeight: 56,
+    minWidth: 104,
     borderRadius: theme.borderRadius.card,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
@@ -135,12 +161,17 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.errorLight,
   },
   disabled: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: theme.spacing.xs,
+  },
+  slotSymbolImage: {
+    width: 44,
+    height: 34,
   },
   signText: {
     fontFamily: FONTS.CANTILLATION,

@@ -1,5 +1,6 @@
 datasource db {
-  provider = "sqlite"
+  // SQLite backup: provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -54,6 +55,8 @@ model Taam {
   unicodeHex        String   @map("unicode_hex") // e.g. "U+0598"
   descriptionHebrew String   @map("description_hebrew") // הסבר פדגוגי ומוזיקלי
   sampleVerseHebrew String?  @map("sample_verse_hebrew") // פסוק לדוגמה ב-NFC
+  symbolImageUrl    String?  @map("symbol_image_url")    // נתיב או כתובת לתמונת סמל הטעם ב-HD
+  wordImageUrl      String?  @map("word_image_url")      // נתיב או כתובת לתמונת מילת הטעם המלאה ב-HD
   orderIndex        Int      @default(0) @map("order_index")
   isActive          Boolean  @default(true) @map("is_active")
   createdAt         DateTime @default(now()) @map("created_at")

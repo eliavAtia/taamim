@@ -1,14 +1,42 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "extends": "./frontend/mobile/tsconfig.json",
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": [
+      "DOM",
+      "ESNext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "strict": true,
+    "noEmit": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "customConditions": [
+      "react-native"
+    ],
+    "paths": {
+      "@taamim/shared-types": [
+        "./packages/shared-types/src/index.ts"
+      ],
+      "@taamim/shared-types/*": [
+        "./packages/shared-types/src/*"
+      ]
+    }
+  },
   "include": [
-    "App.tsx",
-    "frontend/mobile/**/*.ts",
-    "frontend/mobile/**/*.tsx"
+    "frontend/mobile/App.tsx",
+    "frontend/mobile/src/**/*.ts",
+    "frontend/mobile/src/**/*.tsx",
+    "packages/shared-types/src/**/*.ts"
   ],
   "exclude": [
     "backend",
-    "packages",
-    "node_modules"
-  ]
+    "node_modules",
+    "dist"
+  ],
+  "extends": "expo/tsconfig.base"
 }

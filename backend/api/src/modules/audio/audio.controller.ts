@@ -3,15 +3,14 @@ import {
   Body,
   Controller,
   Get,
+  Logger,
   Param,
   Post,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { createReadStream } from 'node:fs';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AudioService } from './audio.service';
 
@@ -24,6 +23,8 @@ interface UploadedAudioFile {
 
 @Controller('audio')
 export class AudioController {
+  private readonly logger = new Logger(AudioController.name);
+
   constructor(private readonly audioService: AudioService) {}
 
   @Post('evaluate')
@@ -43,16 +44,15 @@ export class AudioController {
     return this.audioService.evaluateRecording(body.userId, body.referenceRecordingId, audioFile);
   }
 
-  @Get('reference-recordings/:id/file')
+  @Get(['reference-recordings/:id/file', 'reference-recordings/:id/file.mp3'])
   async getReferenceRecording(
     @Param('id') id: string,
-    @Res({ passthrough: true }) response: Response,
+    @Res() response: Response,
   ) {
     const audio = await this.audioService.getReferenceAudio(id);
-    response.set({
-      'Content-Type': audio.contentType,
-      'Content-Disposition': `inline; filename="${audio.fileName}"`,
-    });
-    return new StreamableFile(createReadStream(audio.filePath));
+    this.logger.log(`Serving reference audio ${id} (${audio.fileName}, ${audio.contentType})`);
+    response.setHeader('Content-Type', audio.contentType);
+    response.setHeader('Content-Disposition', `inline; filename="${audio.fileName}"`);
+    return response.sendFile(audio.filePath);
   }
 }

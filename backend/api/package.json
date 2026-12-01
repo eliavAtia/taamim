@@ -15,7 +15,10 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "prisma:import-audio": "node prisma/import-reference-recordings.js"
+    "prisma:import-audio": "node prisma/import-reference-recordings.js",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:cov": "jest --coverage"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -43,10 +46,34 @@
     "@nestjs/testing": "^10.3.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/express": "^4.17.21",
+    "@types/jest": "^30.0.0",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/node": "^20.11.24",
+    "jest": "^30.5.2",
     "prisma": "^5.10.2",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
+  },
+  "jest": {
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
+    "rootDir": "src",
+    "testRegex": ".*\\.spec\\.ts$",
+    "transform": {
+      "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
+    "coverageDirectory": "../coverage",
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^@taamim/shared-types$": "<rootDir>/../../../packages/shared-types/src/index.ts",
+      "^@taamim/shared-types/(.*)$": "<rootDir>/../../../packages/shared-types/src/$1"
+    }
   }
 }

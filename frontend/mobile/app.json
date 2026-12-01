@@ -18,6 +18,11 @@
     },
     "extra": {
       "supportsRTL": true
-    }
+    },
+    "plugins": [
+      "expo-audio",
+      "expo-font",
+      "expo-status-bar"
+    ]
   }
 }

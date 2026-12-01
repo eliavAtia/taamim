@@ -1,3 +1,8 @@
+/**
+ * מסך הבית ומפת ההתקדמות (Curriculum Road Map - Duolingo Style).
+ * מציג את מסלול השיעורים של מסורת יהדות מרוקו ב-10 יחידות ו-80 שיעורים,
+ * כולל מוני גיימיפיקציה עליונים (לבבות, רצף ימים) וכפתורי שיעורים במבנה זיג-זג.
+ */
 import React, { useState } from 'react';
 import { SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { theme } from '../theme';
@@ -9,18 +14,19 @@ import {
   CurriculumUnit,
 } from '../utils/lessonBuilder';
 
-// Zig-zag offsets for a playful Duolingo-style road.
+// הזחות X ליצירת שביל מפותל וחווייתי בסגנון דואולינגו
 const PATH_OFFSETS = [0, -theme.spacing.xl * 1.5, theme.spacing.xl * 1.5];
 
 interface ActiveLesson {
-  unit: CurriculumUnit;
-  lesson: CurriculumLesson;
+  unit: CurriculumUnit;    // היחידה הנבחרת
+  lesson: CurriculumLesson; // השיעור הנבחר
 }
 
 export const HomeScreen: React.FC = () => {
-  const { user } = useAuth();
+  const { user, completedLessonKeys } = useAuth();
   const [activeLesson, setActiveLesson] = useState<ActiveLesson | null>(null);
 
+  // אם נבחר שיעור לתרגול - פותח את מסך התרגול המלא (PracticeScreen)
   if (activeLesson) {
     return (
       <PracticeScreen
@@ -67,9 +73,12 @@ export const HomeScreen: React.FC = () => {
 
             <View style={styles.lessonPath}>
               {unit.lessons.map((lesson, lessonIndex) => {
-                // Temporary rule until persistent lesson progress is connected.
-                const isUnlocked = unit.id <= 2;
-                const icon = !isUnlocked ? '🔒' : lesson.id === 1 ? '⭐' : '📖';
+                const lessonKey = `${unit.id}-${lesson.id}`;
+                const isCompleted = completedLessonKeys.includes(lessonKey);
+                const isUnlocked =
+                  unit.id <= 2 ||
+                  completedLessonKeys.some((key) => key.startsWith(`${unit.id - 1}-`));
+                const icon = !isUnlocked ? '🔒' : isCompleted ? '✅' : lesson.id === 1 ? '⭐' : '📖';
 
                 return (
                   <View

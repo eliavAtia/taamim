@@ -62,17 +62,21 @@ def extract_pitch_contour(
     target_sr: int = 22050,
     hop_length: int = 512,
     fmin: float = 65.0,  # C2
-    fmax: float = 800.0, # G5
-    min_voiced_probability: float = 0.1,
+    fmax: float = 600.0, # D5
+    min_voiced_probability: float = 0.25,
 ) -> Dict[str, Any]:
     """
     Extracts high-resolution F0 pitch contour using librosa pYIN algorithm.
     Calculates median baseline tonic and relative semitone values.
     """
-    # 1. Load audio with target sample rate
+    # 1. Load audio with target sample rate and trim leading/trailing waveform silence
     y, sr = _load_audio(audio_path, target_sr)
     if y.size == 0:
         raise ValueError("The audio file is empty")
+    if np.any(np.abs(y) > 0):
+        y_trimmed, _ = librosa.effects.trim(y, top_db=30)
+        if y_trimmed.size > 0:
+            y = y_trimmed
     frame_duration_ms = int(round(hop_length / sr * 1000))
 
     # 2. Extract F0 and voiced probability via pYIN

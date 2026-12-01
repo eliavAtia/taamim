@@ -89,7 +89,11 @@ export const getTropeSign = (name: string): string => {
 // ---------- Exercise model ----------
 
 export type ExerciseStage = 1 | 2 | 3;
-export type ExerciseKind = 'INTRO' | 'CHOOSE_TROPE' | 'COMPLETE_SEQUENCE';
+export type ExerciseKind =
+  | 'INTRO'
+  | 'CHOOSE_TROPE'
+  | 'LISTEN_CHOOSE_SYMBOL'
+  | 'COMPLETE_SEQUENCE';
 
 export interface Exercise {
   id: string;
@@ -100,6 +104,10 @@ export interface Exercise {
   prompt?: string;
   /** Name of the correct trope. */
   answer: string;
+  /** Optional remote or relative word graphic URL for scalable examples. */
+  wordImageUrl?: string;
+  /** Optional remote or relative audio URL override. */
+  audioUrl?: string;
   /** COMPLETE_SEQUENCE only: full ordered sequence; `answer` is the hidden member. */
   sequence?: string[];
 }
@@ -124,6 +132,14 @@ export const buildExerciseBank = (): Exercise[] => {
         kind: 'CHOOSE_TROPE',
         instruction: 'בחר את התשובה',
         prompt: 'איזה טעם זה?',
+      });
+      bank.push({
+        ...base,
+        id: `u${unit.id}-listen-${i}`,
+        stage: 2,
+        kind: 'LISTEN_CHOOSE_SYMBOL',
+        instruction: 'האזן ובחר את הסימן',
+        prompt: 'איזה סימן טעם שמעת?',
       });
       if (unit.tropes.length > 1) {
         bank.push({

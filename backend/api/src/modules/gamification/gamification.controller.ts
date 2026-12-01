@@ -22,4 +22,27 @@ export class GamificationController {
   async deductHeart(@Body() body: { userId: string }) {
     return this.gamificationService.deductHeart(body.userId);
   }
+
+  @Post('complete-lesson')
+  async completeLesson(
+    @Body()
+    body: {
+      userId: string;
+      lessonId: string;
+      xpPoints?: number;
+      score?: number;
+    },
+  ) {
+    return this.gamificationService.completeLesson(
+      body.userId,
+      body.lessonId,
+      body.xpPoints,
+      body.score,
+    );
+  }
+
+  @Get('progress/:userId')
+  async getUserProgress(@Param('userId') userId: string) {
+    return this.gamificationService.getUserProgress(userId);
+  }
 }

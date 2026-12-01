@@ -24,7 +24,6 @@ web-build/
 *.orig.*
 
 # NestJS / TypeScript
-dist/
 build/
 *.tsbuildinfo
 
@@ -38,7 +37,6 @@ env/
 venv/
 .venv/
 ENV/
-build/
 develop-eggs/
 downloads/
 eggs/
@@ -66,6 +64,7 @@ redis_data/
 
 # Logs
 *.log
+start.log
 logs/
 
 # IDE / OS

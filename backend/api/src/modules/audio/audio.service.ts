@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import * as path from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -86,7 +87,10 @@ export class AudioService {
       throw new NotFoundException('קובץ הקלטת הייחוס לא נמצא');
     }
 
-    const apiRoot = path.resolve(__dirname, '..', '..', '..');
+    const cwdStorage = path.resolve(process.cwd(), 'storage');
+    const apiRoot = existsSync(cwdStorage)
+      ? process.cwd()
+      : path.resolve(__dirname, '../../..');
     const storageRoot = path.resolve(apiRoot, 'storage');
     const filePath = path.resolve(apiRoot, reference.storagePath);
     const relativePath = path.relative(storageRoot, filePath);
@@ -101,7 +105,19 @@ export class AudioService {
       throw new NotFoundException('קובץ הקלטת הייחוס לא נמצא');
     }
 
-    const extension = path.extname(filePath).toLowerCase();
+    // Prefer universal .mp3 (then .m4a) over .ogg for native iOS AVPlayer compatibility
+    let resolvedPath = filePath;
+    if (/\.ogg$/i.test(filePath)) {
+      const mp3Sibling = filePath.replace(/\.ogg$/i, '.mp3');
+      const m4aSibling = filePath.replace(/\.ogg$/i, '.m4a');
+      if (existsSync(mp3Sibling)) {
+        resolvedPath = mp3Sibling;
+      } else if (existsSync(m4aSibling)) {
+        resolvedPath = m4aSibling;
+      }
+    }
+
+    const extension = path.extname(resolvedPath).toLowerCase();
     const contentTypes: Record<string, string> = {
       '.ogg': 'audio/ogg',
       '.wav': 'audio/wav',
@@ -110,8 +126,8 @@ export class AudioService {
     };
 
     return {
-      filePath,
-      fileName: path.basename(filePath),
+      filePath: resolvedPath,
+      fileName: path.basename(resolvedPath),
       contentType: contentTypes[extension] ?? 'application/octet-stream',
     };
   }
@@ -153,6 +169,19 @@ export class AudioService {
 
       const xpEarned = isPassed ? Math.round(accuracyScore / 5) : 5;
 
+      // Update user XP if user exists
+      try {
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: {
+            totalXp: { increment: xpEarned },
+            lastActiveDate: new Date(),
+          },
+        });
+      } catch {
+        // Non-fatal if user is a guest or temporary session
+      }
+
       // Save user attempt in DB
       const attempt = await this.prisma.userPracticeAttempt.create({
         data: {
@@ -177,6 +206,11 @@ export class AudioService {
         isPassed,
         feedbackHebrew,
         xpEarned,
+        userContour: {
+          points: userPitchData.points || [],
+          tonicF0Hz: userPitchData.tonicF0Hz || 0,
+          durationMs: userPitchData.durationMs || 0,
+        },
       };
     } catch (error: any) {
       throw new BadRequestException(`שגיאה בתקשורת עם מנוע ה-DSP של האודיו: ${error.message}`);
