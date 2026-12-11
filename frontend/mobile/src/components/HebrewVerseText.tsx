@@ -35,6 +35,7 @@ export const HebrewVerseText: React.FC<HebrewVerseTextProps> = ({
         styles.text,
         {
           fontSize,
+          lineHeight: fontSize * 1.85,
           color,
           fontFamily: FONTS.CANTILLATION,
           writingDirection: 'rtl',
@@ -50,7 +51,6 @@ export const HebrewVerseText: React.FC<HebrewVerseTextProps> = ({
 const styles = StyleSheet.create({
   text: {
     textAlign: 'right',
-    lineHeight: 48,
-    includeFontPadding: false,
+    includeFontPadding: true,
   },
 });

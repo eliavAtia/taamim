@@ -55,6 +55,7 @@ export const colors = {
   backgroundSecondary: palette.skyBg,
   surface: palette.white,
   surfaceCard: palette.skyBg,
+  lessonDetails: '#DDF3FF',
   surfaceLight: palette.white,
   locked: palette.slate200,
   lockedDark: palette.slate300,
@@ -70,7 +71,7 @@ export const colors = {
   textMuted: palette.slate400,
   textDark: palette.slate700,
   textInverse: palette.white,
-  textOnPrimary: palette.white,
+  textOnPrimary: '#0F172A',
 
   // Inputs
   inputBackground: palette.skyBg,

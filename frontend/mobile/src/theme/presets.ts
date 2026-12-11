@@ -10,6 +10,7 @@ const pillButton = (bg: string, shadow: ViewStyle = shadows.sm): ViewStyle => ({
   borderRadius: borderRadius.pill,
   paddingVertical: spacing.md,
   paddingHorizontal: spacing.xl,
+  minHeight: 48,
   alignItems: 'center',
   justifyContent: 'center',
   ...shadow,

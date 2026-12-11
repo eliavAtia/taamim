@@ -10,7 +10,7 @@ export const FONTS = {
   CANTILLATION: Platform.select({
     ios: 'Arial Hebrew',
     android: 'serif',
-    default: 'System',
+    default: '"SBL Hebrew", "Ezra SIL", "Times New Roman", serif',
   }) as string,
   // System Hebrew font fallbacks
   HEBREW_REGULAR: Platform.select({

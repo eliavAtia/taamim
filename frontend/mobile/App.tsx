@@ -4,10 +4,11 @@
  * ומנהלת את הניתוב הראשי בין מסך התחברות (LoginScreen) למסך הבית הראשי (MainTabNavigator).
  */
 import React from 'react';
-import { I18nManager, StatusBar, Text, View, StyleSheet, TouchableOpacity } from 'react-native';
+import { I18nManager, Platform, StatusBar, Text, View, StyleSheet, TouchableOpacity } from 'react-native';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MainTabNavigator } from './src/navigation/MainTabNavigator';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 
 // אכיפת פריסת מימין-לשמאל (RTL) עבור השפה העברית בצורה בטוחה
 try {
@@ -85,14 +86,17 @@ function NavigationRoot() {
  * ומספקת את הקונטקסט של ניהול המשתמש (AuthProvider).
  */
 export default function App() {
+  React.useEffect(() => {
+    if (Platform.OS === 'web') document.documentElement.lang = 'he';
+  }, []);
   return (
     <ErrorBoundary>
-      <View style={styles.appRoot}>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics} style={styles.appRoot}>
         <StatusBar barStyle="dark-content" />
         <AuthProvider>
           <NavigationRoot />
         </AuthProvider>
-      </View>
+      </SafeAreaProvider>
     </ErrorBoundary>
   );
 }

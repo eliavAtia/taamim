@@ -2,7 +2,7 @@ import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
 import { TropeCard } from './TropeCard';
 import { getTropeAssets, resolveHybridImageSource } from '../../constants/tropeAssets';
-import { buildExerciseBank, CURRICULUM_UNITS } from '../../utils/lessonBuilder';
+import { buildExerciseBank, CURRICULUM_UNITS, getTropeSign } from '../../utils/lessonBuilder';
 import { API_BASE_URL } from '../../config/api';
 
 describe('TropeCard & TropeAssets', () => {
@@ -133,5 +133,40 @@ describe('TropeCard & TropeAssets', () => {
     const listenExercises = bank.filter((ex) => ex.kind === 'LISTEN_CHOOSE_SYMBOL');
     expect(listenExercises.length).toBeGreaterThan(0);
     expect(listenExercises[0].stage).toBe(2);
+  });
+
+  it('falls back from failed remote wordImageUrl to local word asset and hides word container if local also fails', async () => {
+    const localWordAsset = getTropeAssets('מאריך')?.word;
+    const { getByTestId, queryByTestId } = await render(
+      <TropeCard
+        name="מאריך"
+        size="lg"
+        wordImageUrl="/taamim/images/word/missing.png"
+      />,
+    );
+
+    const initialWordImg = getByTestId('trope-word-image');
+    expect(initialWordImg.props.source).toEqual({
+      uri: `${API_BASE_URL}/taamim/images/word/missing.png`,
+    });
+
+    await fireEvent(initialWordImg, 'error');
+    const fallbackWordImg = getByTestId('trope-word-image');
+    expect(fallbackWordImg.props.source).toEqual(localWordAsset);
+
+    await fireEvent(fallbackWordImg, 'error');
+    expect(queryByTestId('trope-word-image')).toBeNull();
+  });
+
+  it('falls back from failed symbol image to NFC-normalized Unicode cantillation sign', async () => {
+    const { getByTestId, queryByTestId, getByText } = await render(
+      <TropeCard name="מאריך" size="md" displayMode="symbolOnly" />,
+    );
+
+    const symbolImg = getByTestId('trope-symbol-image');
+    await fireEvent(symbolImg, 'error');
+
+    expect(queryByTestId('trope-symbol-image')).toBeNull();
+    expect(getByText(getTropeSign('מאריך'))).toBeTruthy();
   });
 });

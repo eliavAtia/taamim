@@ -3,8 +3,9 @@
  * שומר ומספק לכל רכיבי האפליקציה את פרטי המשתמש המחובר, ה-Token, נקודות ה-XP,
  * כמות הלבבות הפעילים ורצף הימים (Daily Streak).
  */
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { API_ENDPOINTS } from '../config/api';
+import { readCourseProgress, writeCourseProgress } from '../utils/courseProgress';
 
 // מבנה נתוני המשתמש באפליקציה
 export interface User {
@@ -28,6 +29,7 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   completedLessonKeys: string[];
+  completedParts: Record<string, number>;
   login: (email: string, password: string) => Promise<AuthResult>;
   register: (email: string, password: string, displayName: string) => Promise<AuthResult>;
   loginAsDemo: () => void;
@@ -35,6 +37,7 @@ interface AuthContextType {
   syncUserStats: (partial: Partial<Pick<User, 'totalXp' | 'hearts' | 'streak'>>) => void;
   deductHeart: () => Promise<number>;
   completeLesson: (unitId: number, lessonId: number, xpPoints?: number) => Promise<void>;
+  completePart: (unitId: number, lessonId: number, part: number, partCount: number) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -44,6 +47,37 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [completedLessonKeys, setCompletedLessonKeys] = useState<string[]>([]);
+  const [completedParts, setCompletedParts] = useState<Record<string, number>>({});
+  const userId = user?.id;
+
+  const restoreLocalProgress = (id: string) => {
+    const local = readCourseProgress(id);
+    setCompletedLessonKeys(local.lessons);
+    setCompletedParts(local.parts);
+  };
+
+  useEffect(() => {
+    if (!userId || !token || token === 'demo-token') return;
+    const controller = new AbortController();
+    void fetch(API_ENDPOINTS.gamification.progress(userId), {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const records: { lessonId: string; status: string }[] = await response.json();
+      if (controller.signal.aborted) return;
+      const completed = records.flatMap(({ lessonId, status }) => {
+        const match = /^seed-lesson-u(\d+)-l(\d+)$/.exec(lessonId);
+        return status === 'COMPLETED' && match ? [`${match[1]}-${match[2]}`] : [];
+      });
+      setCompletedLessonKeys((current) => [...new Set([...current, ...completed])]);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [token, userId]);
+
+  useEffect(() => {
+    if (userId) writeCourseProgress(userId, { parts: completedParts, lessons: completedLessonKeys });
+  }, [userId, completedParts, completedLessonKeys]);
 
   /**
    * התחברות לחשבון קיים:
@@ -79,6 +113,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       if (data?.accessToken && data?.user) {
+        restoreLocalProgress(data.user.id);
         setToken(data.accessToken);
         setUser(data.user);
         return { success: true };
@@ -130,6 +165,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       if (data?.accessToken && data?.user) {
+        restoreLocalProgress(data.user.id);
         setToken(data.accessToken);
         setUser(data.user);
         return { success: true };
@@ -147,6 +183,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const loginAsDemo = () => {
+    restoreLocalProgress('seed-user-david-001');
     setUser({
       id: 'seed-user-david-001',
       email: 'david@taamim.app',
@@ -163,6 +200,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(null);
     setToken(null);
     setCompletedLessonKeys([]);
+    setCompletedParts({});
   };
 
   const syncUserStats = (partial: Partial<Pick<User, 'totalXp' | 'hearts' | 'streak'>>) => {
@@ -237,6 +275,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     syncUserStats({ totalXp: user.totalXp + xpPoints });
   };
 
+  const completePart = (unitId: number, lessonId: number, part: number, partCount: number) => {
+    const key = `${unitId}-${lessonId}`;
+    if (completedLessonKeys.includes(key) || part !== (completedParts[key] ?? 0) + 1) return;
+    setCompletedParts((previous) => ({ ...previous, [key]: part }));
+    if (part === partCount) void completeLesson(unitId, lessonId);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -244,6 +289,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         token,
         isLoading,
         completedLessonKeys,
+        completedParts,
         login,
         register,
         loginAsDemo,
@@ -251,6 +297,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         syncUserStats,
         deductHeart,
         completeLesson,
+        completePart,
       }}
     >
       {children}

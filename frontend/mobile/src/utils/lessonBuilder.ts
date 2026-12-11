@@ -4,7 +4,26 @@ export interface CurriculumLesson {
   id: number;
   unitId: number;
   title: string;
+  kind: LessonKind;
+  focus: string[];
+  parts: number;
 }
+
+export type LessonKind = 'intro' | 'practice' | 'review';
+
+export const LESSON_KINDS = {
+  intro: { label: 'היכרות', icon: '▤' },
+  practice: { label: 'תרגול', icon: '★' },
+  review: { label: 'ריענון', icon: '↻' },
+} as const;
+
+const UNIT_ONE_PART_TITLES = [
+  ['מכירים את מאריך ותרחא', 'מאריך בכמה מילים', 'תרחא בכמה מילים'],
+  ['מתרגלים מאריך', 'מאריך לצד תרחא', 'מאריך בתוך רצף'],
+];
+
+export const getPartTitle = (lesson: CurriculumLesson, part: number): string =>
+  (lesson.unitId === 1 ? UNIT_ONE_PART_TITLES[lesson.id - 1]?.[part - 1] : undefined) ?? lesson.title;
 
 export interface CurriculumUnit {
   id: number;
@@ -13,20 +32,40 @@ export interface CurriculumUnit {
   lessons: CurriculumLesson[];
 }
 
-const LESSONS_PER_UNIT = 8;
-
-const createLessons = (unitId: number): CurriculumLesson[] =>
-  Array.from({ length: LESSONS_PER_UNIT }, (_, index) => ({
+const createLessons = (unitId: number, tropes: string[]): CurriculumLesson[] => {
+  const [first, second, third = first, fourth = second] = tropes;
+  const firstPair = [first, second];
+  const secondPair = [...new Set([third, fourth])];
+  const hasSecondPair = tropes.length > 2;
+  const lessons: [string, LessonKind, string[]][] = [
+    [firstPair.join(' ו'), 'intro', firstPair],
+    [`${first} במוקד`, 'practice', firstPair],
+    [`${second} במוקד`, 'practice', [second, first]],
+    [`ריענון ${firstPair.join(' ו')}`, 'review', firstPair],
+    [hasSecondPair ? secondPair.join(' ו') : 'מזהים את הסימנים', hasSecondPair ? 'intro' : 'practice', secondPair],
+    [hasSecondPair ? `${third} במוקד` : `${first} בהאזנה`, 'practice', secondPair],
+    [tropes.length > 3 ? `${fourth} במוקד` : `${second} בתוך רצף`, 'practice', [fourth, third]],
+    [unitId === 1 ? 'ריענון ארבעת הטעמים' : 'חוזרים ומחברים', 'review', tropes],
+    [hasSecondPair ? `${first} לצד ${third}` : 'מתרגלים את שני הטעמים', 'practice', [...new Set([first, third, second])]],
+    [tropes.length > 3 ? `${second} לצד ${fourth}` : 'זיהוי טעמים בהאזנה', 'practice', [...new Set([second, fourth, first])]],
+    ['רצפים בפסוק', 'practice', tropes],
+    ['ריענון כל היחידה', 'review', tropes],
+  ];
+  return lessons.map(([title, kind, focus], index) => ({
     id: index + 1,
     unitId,
-    title: `שיעור ${index + 1}`,
+    title,
+    kind,
+    focus,
+    parts: index === 10 ? 2 : 3,
   }));
+};
 
 const createUnit = (id: number, title: string, tropes: string[]): CurriculumUnit => ({
   id,
   title,
   tropes,
-  lessons: createLessons(id),
+  lessons: createLessons(id, tropes),
 });
 
 export const CURRICULUM_UNITS: CurriculumUnit[] = [
@@ -92,6 +131,7 @@ export type ExerciseStage = 1 | 2 | 3;
 export type ExerciseKind =
   | 'INTRO'
   | 'CHOOSE_TROPE'
+  | 'MATCH_TROPES'
   | 'LISTEN_CHOOSE_SYMBOL'
   | 'COMPLETE_SEQUENCE';
 
@@ -188,38 +228,57 @@ const takeShuffled = <T>(items: T[], count: number): T[] => {
   return result;
 };
 
-/**
- * Builds one lesson session from the exercise pool of its unit.
- * Lesson 1 introduces the unit's tropes; every lesson dynamically mixes practice
- * exercises and answer options without pulling tropes from other units.
- */
 export const buildSessionExercises = (
   exercises: Exercise[],
   unitId: number,
   lessonId: number,
+  part: number = 1,
+  reviewTrope?: string,
 ): SessionExercise[] => {
   const unit = CURRICULUM_UNITS.find((candidate) => candidate.id === unitId);
-  if (!unit || !unit.lessons.some((lesson) => lesson.id === lessonId)) return [];
+  const lesson = unit?.lessons.find((candidate) => candidate.id === lessonId);
+  if (!unit || !lesson || part < 1 || part > lesson.parts) return [];
 
-  const allowed = new Set(unit.tropes);
-  const isValidForUnit = (exercise: Exercise) =>
-    exercise.unitId === unitId &&
-    allowed.has(exercise.answer) &&
-    (exercise.sequence ?? []).every((trope) => allowed.has(trope));
-
-  const introductions = lessonId === 1
-    ? shuffle(exercises.filter((exercise) => exercise.stage === 1 && isValidForUnit(exercise)))
-    : [];
-  const practicePool = exercises.filter((exercise) => exercise.stage > 1 && isValidForUnit(exercise));
-  const practice = takeShuffled(
-    practicePool,
-    Math.max(0, EXERCISES_PER_LESSON - introductions.length),
+  const previousUnit = lesson.kind === 'review' ? CURRICULUM_UNITS[unitId - 2] : undefined;
+  const earlierTropes = previousUnit?.tropes.slice(0, 2) ?? lesson.focus.slice(0, 2);
+  const introductionIndex = unitId === 1 && lessonId === 1 ? part - 2 : part - 1;
+  const focus = lesson.kind === 'intro' && lesson.focus[introductionIndex]
+    ? [lesson.focus[introductionIndex]]
+    : lesson.focus;
+  const options = [...new Set([...focus, ...(focus.length < 2 ? lesson.focus : []), ...(previousUnit ? earlierTropes : [])])];
+  const introductions = lesson.kind === 'practice' && !reviewTrope ? [] : (reviewTrope ? [reviewTrope] : [
+    ...(lesson.kind === 'review' ? earlierTropes : []),
+    ...focus,
+  ]).filter((name, index, names) => names.indexOf(name) === index)
+    .flatMap((name) => exercises.find((exercise) => exercise.kind === 'INTRO' && exercise.answer === name) ?? []);
+  const practicePool = exercises.filter((exercise) =>
+    exercise.stage > 1 &&
+    (reviewTrope ? exercise.answer === reviewTrope : options.includes(exercise.answer)) &&
+    (exercise.unitId === unitId || exercise.unitId === previousUnit?.id) &&
+    (exercise.kind !== 'COMPLETE_SEQUENCE' || options.length > 1),
   );
+  const preferred = practicePool.filter((exercise) => {
+    if (lessonId === 11 || part === 3) return exercise.kind === 'COMPLETE_SEQUENCE';
+    if (part === 2) return exercise.kind === 'CHOOSE_TROPE';
+    return exercise.kind === 'LISTEN_CHOOSE_SYMBOL';
+  });
+  const exerciseCount = lesson.parts === 2 ? 10 : EXERCISES_PER_LESSON;
+  const prioritized = lesson.kind === 'practice' || focus.length === 1
+    ? shuffle(preferred.filter((exercise) => exercise.answer === (reviewTrope ?? focus[0]))).slice(0, 1)
+    : [];
+  const practice = [...prioritized, ...takeShuffled(
+    preferred.length ? preferred : practicePool,
+    Math.max(0, exerciseCount - introductions.length - prioritized.length),
+  )];
 
   return [...introductions, ...practice].map((exercise, index) => ({
     ...exercise,
-    id: `${exercise.id}-lesson-${lessonId}-${index}`,
+    kind: lesson.kind === 'practice' && part === 2 && index % 3 === 1 && exercise.kind === 'CHOOSE_TROPE'
+      ? 'MATCH_TROPES'
+      : exercise.kind,
+    ...(exercise.kind === 'COMPLETE_SEQUENCE' ? { sequence: options } : {}),
+    id: `${exercise.id}-lesson-${lessonId}-part-${part}-${index}`,
     lessonId,
-    options: buildOptions(exercise, unit.tropes),
+    options: buildOptions(exercise, options),
   }));
 };

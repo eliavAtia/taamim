@@ -1,7 +1,9 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { SequenceSlot } from './SequenceSlot';
 import { API_BASE_URL } from '../../config/api';
+import { getTropeAssets } from '../../constants/tropeAssets';
+import { getTropeSign } from '../../utils/lessonBuilder';
 
 describe('SequenceSlot', () => {
   it('renders [ ? ] placeholder when isPlaceholder is true', async () => {
@@ -49,5 +51,29 @@ describe('SequenceSlot', () => {
     expect(JSON.stringify(toJSON())).toContain(
       `${API_BASE_URL}/taamim/images/symbol/custom.png`,
     );
+  });
+
+  it('falls back from failed remote/local symbolImage to NFC-normalized Unicode sign', async () => {
+    const localSymbolAsset = getTropeAssets('מאריך')?.symbol;
+    const { getByTestId, queryByTestId, getByText } = await render(
+      <SequenceSlot
+        label="מאריך"
+        symbolImage="/taamim/images/symbol/missing.png"
+        status="filled"
+      />,
+    );
+
+    const remoteImg = getByTestId('sequence-slot-symbol-image');
+    expect(remoteImg.props.source).toEqual({
+      uri: `${API_BASE_URL}/taamim/images/symbol/missing.png`,
+    });
+
+    await fireEvent(remoteImg, 'error');
+    const localImg = getByTestId('sequence-slot-symbol-image');
+    expect(localImg.props.source).toEqual(localSymbolAsset);
+
+    await fireEvent(localImg, 'error');
+    expect(queryByTestId('sequence-slot-symbol-image')).toBeNull();
+    expect(getByText(getTropeSign('מאריך'))).toBeTruthy();
   });
 });

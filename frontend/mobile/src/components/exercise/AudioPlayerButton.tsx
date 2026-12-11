@@ -4,14 +4,16 @@
  * מציג אנימציית פולס (הבהוב) בזמן הנגינה ומאפשר שליטה קולית ישירה.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { API_BASE_URL } from '../../config/api';
+import { theme } from '../../theme';
 
 interface AudioPlayerButtonProps {
   audioUrl?: string;          // נתיב או כתובת ה-URL של הקובץ מהשרת
   isPlaying?: boolean;        // חיווי חיצוני האם הקובץ מתנגן כעת
   onPress?: () => void;       // קריאת Callback בעת לחיצה על הכפתור
+  label?: string;
 }
 
 /**
@@ -20,7 +22,7 @@ interface AudioPlayerButtonProps {
  * היא משרשרת אליו את כתובת השרת (API_BASE_URL) לקבלת URL מלא שניתן לניגון.
  */
 export const resolveAudioUrl = (audioUrl: string): string => {
-  const fullUrl = /^https?:\/\//i.test(audioUrl)
+  const fullUrl = /^(https?:\/\/|blob:|file:|content:)/i.test(audioUrl)
     ? audioUrl
     : `${API_BASE_URL}${audioUrl.startsWith('/') ? '' : '/'}${audioUrl}`;
 
@@ -34,26 +36,35 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   audioUrl,
   isPlaying: externalIsPlaying = false,
   onPress,
+  label = 'האזנה',
 }) => {
   // המרת כתובת האודיו באופן יציב (Memoized)
   const source = useMemo(() => (audioUrl ? resolveAudioUrl(audioUrl) : null), [audioUrl]);
   const [localPlaying, setLocalPlaying] = useState(false);
+  const [error, setError] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
+  const webAudio = useRef<HTMLAudioElement | null>(null);
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled?.().then((value) => { if (mounted) setReduceMotion(value); });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { mounted = false; subscription?.remove(); webAudio.current?.pause(); };
   }, []);
 
   // הוק נייטיבי של Expo Audio לטעינה וניהול נגן האודיו במכשיר
   const player = useAudioPlayer(source, { downloadFirst: true });
   const status = useAudioPlayerStatus(player);
+  const playbackFailed = error || (Platform.OS !== 'web' && Boolean(status?.error));
 
   const isNativePlaying = status?.playing ?? false;
   const active = localPlaying || externalIsPlaying || isNativePlaying;
 
   // הפעלת אנימציית התרחבות והתכווצות (Pulse) כל עוד האודיו מתנגן
   useEffect(() => {
-    if (!active) {
+    if (!active || reduceMotion) {
       pulse.stopAnimation();
       pulse.setValue(1);
       return;
@@ -67,7 +78,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
     );
     animation.start();
     return () => animation.stop();
-  }, [active, pulse]);
+  }, [active, pulse, reduceMotion]);
 
   /**
    * פונקציית הלחיצה:
@@ -76,6 +87,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
    */
   const handlePress = async () => {
     if (active) return;
+    setError(false);
 
     onPress?.();
 
@@ -84,12 +96,14 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
       setLocalPlaying(true);
       try {
         const audio = new (window as any).Audio(source);
+        webAudio.current = audio;
         audio.onended = () => setLocalPlaying(false);
-        audio.onerror = () => setLocalPlaying(false);
+        audio.onerror = () => { setLocalPlaying(false); setError(true); };
         await audio.play();
         return;
       } catch {
         setLocalPlaying(false);
+        setError(true);
       }
       return;
     }
@@ -99,6 +113,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
       console.warn('AudioPlayerButton: missing audio source');
     } else if (player) {
       try {
+        if (status?.error) player.replace(source);
         await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
         // אם הניגון הקודם הסתיים - מחזירים לנקודת ההתחלה (Seek to 0)
         if (
@@ -115,14 +130,11 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
       }
     }
 
-    // 3. גיבוי ויזואלי במקרה של חוסר זמינות מודול סאונד
-    setLocalPlaying(true);
-    setTimeout(() => {
-      setLocalPlaying(false);
-    }, 1500);
+    setError(true);
   };
 
   return (
+    <View>
     <Animated.View style={{ transform: [{ scale: pulse }] }}>
       <TouchableOpacity
         style={[styles.button, active && styles.buttonPlaying]}
@@ -133,9 +145,11 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
         accessibilityLabel="השמעת הקלטת הטעם"
       >
         <Text style={styles.icon}>{active ? '🔊' : '▶️'}</Text>
-        <Text style={styles.label}>{active ? 'מנגן...' : 'השמע'}</Text>
+        <Text style={styles.label}>{active ? 'מנגן…' : playbackFailed ? 'נסה שוב' : label}</Text>
       </TouchableOpacity>
     </Animated.View>
+    {playbackFailed && <Text accessibilityLiveRegion="polite" style={styles.error}>לא הצלחנו לטעון את ההקלטה</Text>}
+    </View>
   );
 };
 
@@ -145,21 +159,22 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingHorizontal: 18,
     borderRadius: 18,
-    backgroundColor: '#0EA5E9',
+    backgroundColor: theme.colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   buttonPlaying: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: theme.colors.primarySoft,
   },
   icon: {
     fontSize: 20,
   },
   label: {
-    color: '#FFFFFF',
+    color: theme.colors.textOnPrimary,
     fontSize: 16,
     fontWeight: '700',
   },
+  error: { ...theme.presets.text.caption, color: theme.colors.errorDark, textAlign: 'center' },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -22,6 +22,7 @@ export type TropeCardDisplayMode = 'full' | 'nameOnly' | 'symbolOnly' | 'wordOnl
 
 interface TropeCardProps {
   name: string;
+  accessibilityLabel?: string;
   sign?: string;
   symbolImage?: HybridImageSource;
   wordImage?: HybridImageSource;
@@ -36,6 +37,7 @@ interface TropeCardProps {
 
 export const TropeCard: React.FC<TropeCardProps> = ({
   name,
+  accessibilityLabel = name,
   sign,
   symbolImage,
   wordImage,
@@ -49,10 +51,49 @@ export const TropeCard: React.FC<TropeCardProps> = ({
 }) => {
   const displaySign = (sign ?? getTropeSign(name)).normalize('NFC');
   const resolvedAssets = getTropeAssets(name);
+  const overrideSymbolImage = resolveHybridImageSource(symbolImage, API_BASE_URL);
+  const overrideWordImage = resolveHybridImageSource(wordImage ?? wordImageUrl, API_BASE_URL);
+
+  const [overrideSymbolFailed, setOverrideSymbolFailed] = useState(false);
+  const [localSymbolFailed, setLocalSymbolFailed] = useState(false);
+  const [overrideWordFailed, setOverrideWordFailed] = useState(false);
+  const [localWordFailed, setLocalWordFailed] = useState(false);
+
+  useEffect(() => {
+    setOverrideSymbolFailed(false);
+    setLocalSymbolFailed(false);
+    setOverrideWordFailed(false);
+    setLocalWordFailed(false);
+  }, [name, symbolImage, wordImage, wordImageUrl]);
+
   const activeSymbolImage =
-    resolveHybridImageSource(symbolImage, API_BASE_URL) ?? resolvedAssets?.symbol;
+    !overrideSymbolFailed && overrideSymbolImage
+      ? overrideSymbolImage
+      : !localSymbolFailed
+      ? resolvedAssets?.symbol
+      : undefined;
   const activeWordImage =
-    resolveHybridImageSource(wordImage ?? wordImageUrl, API_BASE_URL) ?? resolvedAssets?.word;
+    !overrideWordFailed && overrideWordImage
+      ? overrideWordImage
+      : !localWordFailed
+      ? resolvedAssets?.word
+      : undefined;
+
+  const handleWordImageError = () => {
+    if (!overrideWordFailed && overrideWordImage) {
+      setOverrideWordFailed(true);
+    } else {
+      setLocalWordFailed(true);
+    }
+  };
+
+  const handleSymbolImageError = () => {
+    if (!overrideSymbolFailed && overrideSymbolImage) {
+      setOverrideSymbolFailed(true);
+    } else {
+      setLocalSymbolFailed(true);
+    }
+  };
 
   const cardStyle = () => {
     switch (status) {
@@ -102,21 +143,25 @@ export const TropeCard: React.FC<TropeCardProps> = ({
       disabled={disabled || !onPress}
       onPress={onPress}
       activeOpacity={0.8}
-      accessibilityLabel={name}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityState={onPress ? { disabled, selected: status !== 'default' } : undefined}
     >
       {/* Intro Stage / Word Mode: Full Word Graphic */}
       {showIntroWordImage && (
         <View style={styles.wordImageContainer}>
           <Image
+            testID="trope-word-image"
             source={activeWordImage!}
             style={styles.wordImage}
             resizeMode="contain"
+            onError={handleWordImageError}
           />
         </View>
       )}
 
       {/* Symbol Graphics / Unicode Mark */}
-      {displayMode !== 'nameOnly' && displayMode !== 'wordOnly' && !showIntroWordImage && (
+      {displayMode !== 'nameOnly' && displayMode !== 'wordOnly' && (
         <View
           style={[
             styles.signWrapper,
@@ -125,6 +170,7 @@ export const TropeCard: React.FC<TropeCardProps> = ({
         >
           {activeSymbolImage ? (
             <Image
+              testID="trope-symbol-image"
               source={activeSymbolImage}
               style={[
                 styles.symbolImage,
@@ -132,6 +178,7 @@ export const TropeCard: React.FC<TropeCardProps> = ({
                 size === 'lg' && styles.symbolImageLg,
               ]}
               resizeMode="contain"
+              onError={handleSymbolImageError}
             />
           ) : Boolean(displaySign) ? (
             <Text style={[styles.signText, size === 'sm' && styles.signTextSm, size === 'lg' && styles.signTextLg]}>
@@ -162,6 +209,7 @@ const fontRegular = theme.typography.fonts.regular;
 
 const styles = StyleSheet.create({
   baseCard: {
+    minHeight: 48,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.borderRadius.card,
     borderWidth: 2,

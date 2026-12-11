@@ -6,7 +6,7 @@
  * 3. הצגת משוב פדגוגי, ציון דיוק קולי וקצבי, ונקודות XP
  */
 import React, { useEffect, useState, useRef } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -15,6 +15,7 @@ import {
 } from 'expo-audio';
 import { API_ENDPOINTS } from '../../config/api';
 import { theme } from '../../theme';
+import { AudioPlayerButton } from './AudioPlayerButton';
 import {
   PitchContourVisualizer,
   ReferencePoint,
@@ -45,18 +46,11 @@ export interface VoicePracticePanelProps {
   referencePoints?: ReferencePoint[];
   durationMs?: number;
   onEvaluated?: (result: EvaluationResult) => void;
+  calibration?: boolean;
 }
 
 // שלבי התהליך: המתנה, מקליט, מעלה לבדיקה, הצלחה, שגיאה
 type EvaluationPhase = 'idle' | 'recording' | 'uploading' | 'success' | 'error';
-
-const DEFAULT_REFERENCE_POINTS: ReferencePoint[] = [
-  { timestampMs: 0, semitoneRel: -1.0 },
-  { timestampMs: 400, semitoneRel: 0.5 },
-  { timestampMs: 800, semitoneRel: 2.0 },
-  { timestampMs: 1200, semitoneRel: 1.0 },
-  { timestampMs: 1600, semitoneRel: 0.0 },
-];
 
 export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   userId,
@@ -64,15 +58,18 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   referencePoints,
   durationMs = 2000,
   onEvaluated,
+  calibration = false,
 }) => {
   const effectiveUserId = userId || 'seed-user-david-001';
-  const effectivePoints =
-    referencePoints && referencePoints.length > 0 ? referencePoints : DEFAULT_REFERENCE_POINTS;
 
   const [phase, setPhase] = useState<EvaluationPhase>('idle');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [permissionBlocked, setPermissionBlocked] = useState(false);
+  const [recordingUri, setRecordingUri] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [graphWidth, setGraphWidth] = useState(0);
 
   const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const mediaRecorderRef = useRef<any>(null);
@@ -83,35 +80,21 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   const progressMs = useRef({ value: 0 }).current;
   const currentUserSemitone = useRef({ value: 0 }).current;
 
+  useEffect(() => () => {
+    if (recordingUri?.startsWith('blob:')) URL.revokeObjectURL(recordingUri);
+  }, [recordingUri]);
+
+  useEffect(() => () => {
+    clearInterval(timerRef.current);
+    mediaRecorderRef.current?.stream?.getTracks().forEach((track: MediaStreamTrack) => track.stop());
+  }, []);
+
   useEffect(() => {
     setPhase('idle');
     setResult(null);
     setErrorMessage(null);
     setElapsedSec(0);
   }, [referenceRecordingId]);
-
-  const simulateEvaluation = () => {
-    const simulatedPoints = effectivePoints.map((pt, idx) => ({
-      timestampMs: pt.timestampMs,
-      semitoneRel: pt.semitoneRel + (idx % 2 === 0 ? 0.3 : -0.25),
-    }));
-    const simulated: EvaluationResult = {
-      attemptId: `eval-${Date.now()}`,
-      accuracyScore: 89,
-      pitchAccuracy: 91,
-      timingAccuracy: 86,
-      isPassed: true,
-      feedbackHebrew: 'סלסול מרוקאי מצוין! קו הגובה תואם להקלטת החזן.',
-      xpEarned: 15,
-      userContour: {
-        points: simulatedPoints,
-        tonicF0Hz: 145,
-        durationMs,
-      },
-    };
-    setResult(simulated);
-    setPhase('success');
-  };
 
   const submitEvaluationForm = async (formData: FormData) => {
     try {
@@ -140,20 +123,21 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   };
 
   const uploadWebBlob = async (blob: Blob) => {
-    if (!referenceRecordingId) {
-      simulateEvaluation();
-      return;
-    }
+    if (!blob.size) throw new Error('Empty recording');
+    setRecordingUri(URL.createObjectURL(blob));
+    if (calibration || !referenceRecordingId) { setPhase('success'); return; }
 
     const formData = new FormData();
     formData.append('userId', effectiveUserId);
     formData.append('referenceRecordingId', referenceRecordingId);
-    formData.append('audioFile', blob, 'user-attempt.webm');
+    formData.append('audioFile', blob, blob.type.includes('mp4') ? 'user-attempt.m4a' : 'user-attempt.webm');
     await submitEvaluationForm(formData);
   };
 
   const startRecording = async () => {
     setErrorMessage(null);
+    setPermissionBlocked(false);
+    setRecordingUri(null);
     setResult(null);
     setElapsedSec(0);
     progressMs.value = 0;
@@ -180,10 +164,16 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           mediaRecorderRef.current = null;
         }
       }
+      if (!mediaRecorderRef.current) {
+        setErrorMessage('לא ניתן להפעיל את המיקרופון. אפשר לתת הרשאת הקלטה בדפדפן ולנסות שוב.');
+        setPhase('error');
+        return;
+      }
     } else {
       try {
         const permission = await requestRecordingPermissionsAsync();
         if (!permission.granted) {
+          setPermissionBlocked(permission.canAskAgain === false);
           setErrorMessage('נדרשת הרשאת מיקרופון כדי להקליט ולבדוק את הנגינה');
           setPhase('error');
           return;
@@ -226,14 +216,18 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           };
           recorder.stop();
         });
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        await uploadWebBlob(blob);
+        try {
+          const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          await uploadWebBlob(blob);
+        } catch {
+          setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
+          setPhase('error');
+        }
         return;
       }
 
-      setTimeout(() => {
-        simulateEvaluation();
-      }, 600);
+      setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
+      setPhase('error');
       return;
     }
 
@@ -246,16 +240,13 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     }
 
     const uri = nativeRecorder.uri;
-    if (!referenceRecordingId) {
-      simulateEvaluation();
-      return;
-    }
-
     if (!uri) {
       setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
       setPhase('error');
       return;
     }
+    setRecordingUri(uri);
+    if (calibration || !referenceRecordingId) { setPhase('success'); return; }
 
     const formData = new FormData();
     formData.append('userId', effectiveUserId);
@@ -277,16 +268,17 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(event) => setGraphWidth(event.nativeEvent.layout.width)}>
       {/* Pitch Contour Visualizer */}
-      <PitchContourVisualizer
-        referencePoints={effectivePoints}
+      {!calibration && graphWidth > 0 && referencePoints?.length ? <PitchContourVisualizer
+        width={graphWidth}
+        referencePoints={referencePoints}
         durationMs={durationMs}
         progressMs={progressMs}
         currentUserSemitone={currentUserSemitone}
         userPoints={voicedUserPoints}
         rtl
-      />
+      /> : null}
 
       {/* Recording Control Button */}
       <TouchableOpacity
@@ -295,25 +287,38 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           isRecording && styles.recordButtonActive,
           isUploading && styles.recordButtonDisabled,
         ]}
-        onPress={() => void (isRecording ? stopAndEvaluate() : startRecording())}
-        disabled={isUploading}
+        onPress={() => {
+          if (isRecording) { void stopAndEvaluate(); return; }
+          setStarting(true);
+          void startRecording().finally(() => setStarting(false));
+        }}
+        disabled={isUploading || starting}
         activeOpacity={0.82}
         accessibilityRole="button"
-        accessibilityLabel={isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
+        accessibilityLabel={calibration
+          ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
+          : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
       >
-        {isUploading ? (
+        {isUploading || starting ? (
           <ActivityIndicator color="#FFFFFF" />
         ) : (
-          <Text style={styles.recordButtonText}>
+          <Text style={[styles.recordButtonText, isRecording && styles.stopButtonText]}>
             {isRecording
-              ? `עצור ובדוק (${Math.max(1, elapsedSec)} שנ׳)`
-              : 'הקלט אותי 🎤'}
+              ? `${calibration ? 'עצירה' : 'עצירה ושליחה לבדיקה'} (${Math.max(1, elapsedSec)} שנ׳)`
+              : recordingUri ? 'הקלטה מחדש' : calibration ? 'בדיקת מיקרופון' : 'הקלט אותי 🎤'}
           </Text>
         )}
       </TouchableOpacity>
 
-      {isUploading && <Text style={styles.helperText}>מעבד את הקול ומשווה להקלטת החזן ב-DTW…</Text>}
-      {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+      {isUploading && <Text style={styles.helperText}>{calibration ? 'שומר הקלטה…' : 'בודק את ההקלטה…'}</Text>}
+      {errorMessage && <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>}
+      {permissionBlocked && <TouchableOpacity onPress={() => { void Linking.openSettings().catch(() => {}); }}>
+        <Text style={styles.helperText}>פתיחת הגדרות המכשיר</Text>
+      </TouchableOpacity>}
+      {calibration && phase === 'success' && <Text style={styles.helperText}>✓ ההקלטה נשמרה לבדיקה</Text>}
+      {recordingUri && !isRecording && !isUploading && (
+        <AudioPlayerButton audioUrl={recordingUri} label="השמעת ההקלטה שלי" />
+      )}
 
       {/* DTW Pedagogical Scoring Results */}
       {result && (
@@ -336,6 +341,7 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     marginTop: theme.spacing.md,
+    gap: theme.spacing.sm,
   },
   recordButton: {
     minWidth: 190,
@@ -359,11 +365,12 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   recordButtonText: {
-    color: '#FFFFFF',
+    color: theme.colors.textOnPrimary,
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.md,
     fontWeight: '700',
   },
+  stopButtonText: { color: theme.colors.textInverse },
   helperText: {
     color: theme.colors.textSecondary,
     fontFamily: theme.typography.fonts.regular,

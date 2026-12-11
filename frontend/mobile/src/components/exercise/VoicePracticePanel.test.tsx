@@ -25,6 +25,8 @@ jest.mock('expo-audio', () => ({
   requestRecordingPermissionsAsync: jest.fn(),
   setAudioModeAsync: jest.fn().mockResolvedValue(undefined),
   useAudioRecorder: jest.fn(),
+  useAudioPlayer: () => ({ play: jest.fn(), seekTo: jest.fn() }),
+  useAudioPlayerStatus: () => ({ playing: false }),
 }));
 
 describe('VoicePracticePanel', () => {

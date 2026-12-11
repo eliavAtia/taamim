@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -43,8 +43,30 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = ({
   const isQuestion = isPlaceholder || !label;
   const displaySign = (!isQuestion && label ? (sign ?? getTropeSign(label)) : '').normalize('NFC');
   const resolvedAssets = label ? getTropeAssets(label) : undefined;
+  const overrideSymbolImage = resolveHybridImageSource(symbolImage, API_BASE_URL);
+
+  const [overrideSymbolFailed, setOverrideSymbolFailed] = useState(false);
+  const [localSymbolFailed, setLocalSymbolFailed] = useState(false);
+
+  useEffect(() => {
+    setOverrideSymbolFailed(false);
+    setLocalSymbolFailed(false);
+  }, [label, symbolImage]);
+
   const activeSymbolImage =
-    resolveHybridImageSource(symbolImage, API_BASE_URL) ?? resolvedAssets?.symbol;
+    !overrideSymbolFailed && overrideSymbolImage
+      ? overrideSymbolImage
+      : !localSymbolFailed
+      ? resolvedAssets?.symbol
+      : undefined;
+
+  const handleSymbolImageError = () => {
+    if (!overrideSymbolFailed && overrideSymbolImage) {
+      setOverrideSymbolFailed(true);
+    } else {
+      setLocalSymbolFailed(true);
+    }
+  };
 
   const containerStyle = () => {
     if (isQuestion) {
@@ -92,9 +114,11 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = ({
         <View style={styles.contentRow}>
           {activeSymbolImage ? (
             <Image
+              testID="sequence-slot-symbol-image"
               source={activeSymbolImage}
               style={styles.slotSymbolImage}
               resizeMode="contain"
+              onError={handleSymbolImageError}
             />
           ) : Boolean(displaySign) ? (
             <Text style={styles.signText}>{displaySign}</Text>
