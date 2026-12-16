@@ -20,7 +20,7 @@
 <rect x="24" y="86" width="338" height="109" rx="20" fill="#0369A1" stroke="none"/>
 <text x="342" y="115" fill="#E0F2FE" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">יחידה 1</text>
 <text x="342" y="148" fill="#fff" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="26" font-weight="700">טעמי סוף פסוק</text>
-<text x="342" y="175" fill="#fff" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="400">מאריך · תרחא · אתנח · סוף פסוק</text>
+<text x="342" y="175" fill="#fff" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="400">מאריך · טרחא · אתנח · סוף פסוק</text>
 <rect x="24" y="208" width="338" height="40" rx="11" fill="#F0F9FF" stroke="none"/>
 <path transform="translate(312,220) scale(0.6666666666666666)" d="M12 6c-2.6-2.2-6-2.3-9-1.2v14c3-1.1 6.4-1 9 1.2 2.6-2.2 6-2.3 9-1.2v-14c-3-1.1-6.4-1-9 1.2Zm0 0v14" fill="none" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="305" y="234" fill="#0369A1" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="12" font-weight="700">היכרות</text>
@@ -34,7 +34,7 @@
 <path transform="translate(258,285) scale(1)" d="M12 6c-2.6-2.2-6-2.3-9-1.2v14c3-1.1 6.4-1 9 1.2 2.6-2.2 6-2.3 9-1.2v-14c-3-1.1-6.4-1-9 1.2Zm0 0v14" fill="none" stroke="#08756C" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="293" cy="319" r="10" fill="#08756C" stroke="#fff"/>
 <path transform="translate(287,313) scale(0.5)" d="m5 12 4 4L19 6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="225" y="294" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">מכירים את מאריך ותרחא</text>
+<text x="225" y="294" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">מכירים את מאריך וטרחא</text>
 <text x="225" y="314" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="12" font-weight="400">חלק 1 מתוך 3</text>
 <circle cx="220" cy="363" r="36" fill="#CDEEFE" stroke="none"/>
 <circle cx="220" cy="367" r="29" fill="#014D78" stroke="none"/>
@@ -47,7 +47,7 @@
 <path transform="translate(139,419) scale(1)" d="M12 6c-2.6-2.2-6-2.3-9-1.2v14c3-1.1 6.4-1 9 1.2 2.6-2.2 6-2.3 9-1.2v-14c-3-1.1-6.4-1-9 1.2Zm0 0v14" fill="none" stroke="#5E7688" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="174" cy="453" r="10" fill="#DCEAF2" stroke="#fff"/>
 <path transform="translate(168,447) scale(0.5)" d="M5 10h14v10H5zM8 10V7a4 4 0 1 1 8 0v3" fill="none" stroke="#5E7688" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="197" y="428" fill="#102B41" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">תרחא בכמה מילים</text>
+<text x="197" y="428" fill="#102B41" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">טרחא בכמה מילים</text>
 <text x="197" y="448" fill="#4B6779" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="12" font-weight="400">חלק 3 מתוך 3</text>
 <circle cx="203" cy="530" r="29" fill="#D9E7EE" stroke="none"/>
 <circle cx="203" cy="526" r="29" fill="#EFF5F8" stroke="none"/>
@@ -61,7 +61,7 @@
 <path transform="translate(263,581) scale(1)" d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1Z" fill="#5E7688" stroke="#5E7688" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="298" cy="615" r="10" fill="#DCEAF2" stroke="#fff"/>
 <path transform="translate(292,609) scale(0.5)" d="M5 10h14v10H5zM8 10V7a4 4 0 1 1 8 0v3" fill="none" stroke="#5E7688" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="230" y="590" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">מאריך לצד תרחא</text>
+<text x="230" y="590" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="700">מאריך לצד טרחא</text>
 <text x="230" y="610" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="12" font-weight="400">חלק 2 מתוך 3</text>
 <circle cx="220" cy="670" r="29" fill="#D9E7EE" stroke="none"/>
 <circle cx="220" cy="666" r="29" fill="#EFF5F8" stroke="none"/>
@@ -78,7 +78,7 @@
 <g id="Intro-lesson" transform="translate(864,207)">
 <rect x="2" y="7" width="386" height="798" rx="29" fill="#DCECF5" stroke="none"/>
 <rect x="0" y="0" width="386" height="798" rx="29" fill="#fff" stroke="#CFE3EF"/>
-<text x="362" y="43" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="21" font-weight="700">מאריך ותרחא</text>
+<text x="362" y="43" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="21" font-weight="700">מאריך וטרחא</text>
 <text x="362" y="65" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="400">יחידה 1 · חלק 2 מתוך 3</text>
 <circle cx="46" cy="43" r="20" fill="#F0F9FF" stroke="none"/>
 <path transform="translate(36,33) scale(0.8333333333333334)" d="m9 5 7 7-7 7" fill="none" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
@@ -93,7 +93,7 @@
 <text x="193" y="325" fill="#4B6779" text-anchor="middle" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="400">סימן הטעם</text>
 <rect x="24" y="370" width="338" height="70" rx="15" fill="#E0F2FE" stroke="none"/>
 <text x="342" y="396" fill="#0369A1" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">איפה פוגשים אותו?</text>
-<text x="342" y="420" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="400">חפשו מאריך לפני תרחא ברצף של היחידה.</text>
+<text x="342" y="420" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="400">חפשו מאריך לפני טרחא ברצף של היחידה.</text>
 <rect x="24" y="462" width="338" height="64" rx="15" fill="#F0F9FF" stroke="#D8EAF5"/>
 <text x="342" y="487" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="16" font-weight="700">האזנה למאריך</text>
 <text x="342" y="508" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">הקלטת הטעם בפני עצמו</text>
@@ -133,11 +133,11 @@
 <circle cx="54" cy="351" r="9" fill="#0369A1" stroke="#0369A1"/>
 <circle cx="54" cy="351" r="3" fill="#fff" stroke="none"/>
 <rect x="24" y="394" width="338" height="58" rx="14" fill="#fff" stroke="#D8EAF5"/>
-<text x="342" y="430" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="17" font-weight="700">תרחא</text>
+<text x="342" y="430" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="17" font-weight="700">טרחא</text>
 <circle cx="54" cy="423" r="9" fill="#fff" stroke="#7697AE"/>
 <rect x="24" y="504" width="338" height="78" rx="15" fill="#F0F9FF" stroke="none"/>
 <text x="342" y="533" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="14" font-weight="400">טעם המיקוד בשיעור הזה</text>
-<text x="342" y="558" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="17" font-weight="700">מאריך · מתרגלים גם עם תרחא</text>
+<text x="342" y="558" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="17" font-weight="700">מאריך · מתרגלים גם עם טרחא</text>
 <rect x="24" y="725" width="338" height="52" rx="15" fill="#034D78" stroke="none"/>
 <rect x="24" y="720" width="338" height="52" rx="15" fill="#0369A1" stroke="none"/>
 <text x="193" y="752" fill="#fff" text-anchor="middle" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="17" font-weight="700">בדיקה</text>
@@ -162,7 +162,7 @@
 <circle cx="54" cy="262" r="17" fill="#0369A1" stroke="none"/>
 <path transform="translate(44,252) scale(0.8333333333333334)" d="m9 5 11 7-11 7Z" fill="#fff" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="24" y="305" width="338" height="64" rx="15" fill="#F0F9FF" stroke="#D8EAF5"/>
-<text x="342" y="330" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="16" font-weight="700">תרחא</text>
+<text x="342" y="330" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="16" font-weight="700">טרחא</text>
 <text x="342" y="351" fill="#4B6779" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">סימן, שם והקלטה</text>
 <circle cx="54" cy="337" r="17" fill="#0369A1" stroke="none"/>
 <path transform="translate(44,327) scale(0.8333333333333334)" d="m9 5 11 7-11 7Z" fill="#fff" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
@@ -184,7 +184,7 @@
 <rect x="1148" y="1135" width="492" height="42" rx="10" fill="#F0F9FF" stroke="none"/>
 <circle cx="1615" cy="1156" r="14" fill="#E0F2FE" stroke="none"/>
 <path transform="translate(1607,1148) scale(0.6666666666666666)" d="M12 6c-2.6-2.2-6-2.3-9-1.2v14c3-1.1 6.4-1 9 1.2 2.6-2.2 6-2.3 9-1.2v-14c-3-1.1-6.4-1-9 1.2Zm0 0v14" fill="none" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1587" y="1162" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">1. מאריך ותרחא</text>
+<text x="1587" y="1162" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">1. מאריך וטרחא</text>
 <text x="1164" y="1162" fill="#4B6779" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">3 חלקים · 24 תרגילים</text>
 <rect x="1148" y="1185" width="492" height="42" rx="10" fill="#F8FCFF" stroke="none"/>
 <circle cx="1615" cy="1206" r="14" fill="#E0F2FE" stroke="none"/>
@@ -194,12 +194,12 @@
 <rect x="1148" y="1235" width="492" height="42" rx="10" fill="#F0F9FF" stroke="none"/>
 <circle cx="1615" cy="1256" r="14" fill="#E0F2FE" stroke="none"/>
 <path transform="translate(1607,1248) scale(0.6666666666666666)" d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1Z" fill="#0369A1" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1587" y="1262" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">3. תרחא במוקד</text>
+<text x="1587" y="1262" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">3. טרחא במוקד</text>
 <text x="1164" y="1262" fill="#4B6779" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">3 חלקים · 24 תרגילים</text>
 <rect x="1148" y="1285" width="492" height="42" rx="10" fill="#F8FCFF" stroke="none"/>
 <circle cx="1615" cy="1306" r="14" fill="#E0F2FE" stroke="none"/>
 <path transform="translate(1607,1298) scale(0.6666666666666666)" d="M7 12h10M2 9h2m16 0h2M2 15h2m16 0h2 M4 7h3v10H4z M17 7h3v10h-3z" fill="none" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1587" y="1312" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">4. ריענון מאריך ותרחא</text>
+<text x="1587" y="1312" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">4. ריענון מאריך וטרחא</text>
 <text x="1164" y="1312" fill="#4B6779" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">3 חלקים · 24 תרגילים</text>
 <rect x="608" y="1135" width="492" height="42" rx="10" fill="#F0F9FF" stroke="none"/>
 <circle cx="1075" cy="1156" r="14" fill="#E0F2FE" stroke="none"/>
@@ -229,7 +229,7 @@
 <rect x="68" y="1185" width="492" height="42" rx="10" fill="#F8FCFF" stroke="none"/>
 <circle cx="535" cy="1206" r="14" fill="#E0F2FE" stroke="none"/>
 <path transform="translate(527,1198) scale(0.6666666666666666)" d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1Z" fill="#0369A1" stroke="#0369A1" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="507" y="1212" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">10. תרחא לצד סוף פסוק</text>
+<text x="507" y="1212" fill="#102B41" text-anchor="start" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="15" font-weight="700">10. טרחא לצד סוף פסוק</text>
 <text x="84" y="1212" fill="#4B6779" text-anchor="end" direction="rtl" unicode-bidi="embed" font-family="Arial,sans-serif" font-size="13" font-weight="400">3 חלקים · 24 תרגילים</text>
 <rect x="68" y="1235" width="492" height="42" rx="10" fill="#F0F9FF" stroke="none"/>
 <circle cx="535" cy="1256" r="14" fill="#E0F2FE" stroke="none"/>

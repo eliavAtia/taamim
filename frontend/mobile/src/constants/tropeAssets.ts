@@ -164,7 +164,6 @@ function cleanHebrew(str: string): string {
 const HEBREW_NAME_TO_SLUG: Record<string, string> = {
   'מאריך': 'maarich',
   'מארך': 'maarich',
-  'תרחא': 'tarha',
   'טרחא': 'tarha',
   'אתנח': 'atnach',
   'אתנחתא': 'atnach',

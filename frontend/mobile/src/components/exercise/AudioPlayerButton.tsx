@@ -14,6 +14,7 @@ interface AudioPlayerButtonProps {
   isPlaying?: boolean;        // חיווי חיצוני האם הקובץ מתנגן כעת
   onPress?: () => void;       // קריאת Callback בעת לחיצה על הכפתור
   label?: string;
+  playbackGroup?: { stopCurrent?: () => void };
 }
 
 /**
@@ -37,6 +38,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   isPlaying: externalIsPlaying = false,
   onPress,
   label = 'האזנה',
+  playbackGroup,
 }) => {
   // המרת כתובת האודיו באופן יציב (Memoized)
   const source = useMemo(() => (audioUrl ? resolveAudioUrl(audioUrl) : null), [audioUrl]);
@@ -44,6 +46,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   const [error, setError] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(true);
   const webAudio = useRef<HTMLAudioElement | null>(null);
+  const ownStop = useRef<(() => void) | undefined>(undefined);
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -53,6 +56,10 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     return () => { mounted = false; subscription?.remove(); webAudio.current?.pause(); };
   }, []);
+
+  useEffect(() => () => {
+    if (playbackGroup?.stopCurrent === ownStop.current && playbackGroup) playbackGroup.stopCurrent = undefined;
+  }, [playbackGroup]);
 
   // הוק נייטיבי של Expo Audio לטעינה וניהול נגן האודיו במכשיר
   const player = useAudioPlayer(source, { downloadFirst: true });
@@ -88,6 +95,16 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   const handlePress = async () => {
     if (active) return;
     setError(false);
+    const stopPlayback = () => {
+      webAudio.current?.pause();
+      if (Platform.OS !== 'web') player.pause();
+      setLocalPlaying(false);
+    };
+    if (playbackGroup) {
+      playbackGroup.stopCurrent?.();
+      playbackGroup.stopCurrent = stopPlayback;
+      ownStop.current = stopPlayback;
+    }
 
     onPress?.();
 
@@ -123,7 +140,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
         ) {
           await player.seekTo(0);
         }
-        player.play();
+        if (!playbackGroup || playbackGroup.stopCurrent === stopPlayback) player.play();
         return;
       } catch (err) {
         console.warn('Native audio play error:', err);
@@ -142,7 +159,7 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
         disabled={active}
         activeOpacity={0.8}
         accessibilityRole="button"
-        accessibilityLabel="השמעת הקלטת הטעם"
+        accessibilityLabel={label === 'האזנה' ? 'השמעת הקלטת הטעם' : label}
       >
         <Text style={styles.icon}>{active ? '🔊' : '▶️'}</Text>
         <Text style={styles.label}>{active ? 'מנגן…' : playbackFailed ? 'נסה שוב' : label}</Text>

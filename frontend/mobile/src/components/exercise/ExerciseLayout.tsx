@@ -25,6 +25,7 @@ interface ExerciseLayoutProps {
   buttonDisabled?: boolean;
   status?: ExerciseStatus;
   feedbackText?: string;
+  scrollable?: boolean;
   onAction: () => void;
 }
 
@@ -40,6 +41,7 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
   buttonDisabled = false,
   status = 'idle',
   feedbackText,
+  scrollable = true,
   onAction,
 }) => {
   const { heading, body } = useLessonTypography();
@@ -96,14 +98,18 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
       </View>
 
       {/* 3. Content Area */}
-      <ScrollView
+      {scrollable ? <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.contentContainer}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {children}
-      </ScrollView>
+      </ScrollView> : (
+        <View style={[styles.contentContainer, styles.fixedContent]}>
+          {children}
+        </View>
+      )}
 
       {/* 4. Footer & Feedback Banner */}
       <View
@@ -123,6 +129,8 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
         <TouchableOpacity
           style={[styles.actionButton, buttonStyle()]}
           disabled={buttonDisabled}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: buttonDisabled }}
           onPress={onAction}
           activeOpacity={0.85}
         >
@@ -216,6 +224,11 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  fixedContent: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: theme.spacing.xs,
   },
   contentContainer: {
     flexGrow: 1,

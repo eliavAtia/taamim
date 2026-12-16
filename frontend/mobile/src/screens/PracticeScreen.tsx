@@ -16,10 +16,12 @@ import { ExerciseLayout, ExerciseStatus } from '../components/exercise/ExerciseL
 import { TropeCard } from '../components/exercise/TropeCard';
 import { AudioPlayerButton } from '../components/exercise/AudioPlayerButton';
 import { VoicePracticePanel } from '../components/exercise/VoicePracticePanel';
+import { TropeContrastGame } from '../components/exercise/TropeContrastGame';
 import { SequenceSlot } from '../components/exercise/SequenceSlot';
 import { HebrewVerseText } from '../components/HebrewVerseText';
 import { VERSE_EXAMPLES } from '../constants/verseExamples';
-import { AudioCalibrationScreen } from './AudioCalibrationScreen';
+import { isMaarichGameCorrect, SampleContext, scheduleMaarichGames } from '../utils/maarichGames';
+import { scheduleTropeContrast } from '../utils/tropeContrast';
 import {
   buildSessionExercises,
   DEFAULT_EXERCISE_BANK,
@@ -32,15 +34,13 @@ interface TaamSoundRecord {
   id: string;
   audioUrl?: string;
   durationMs?: number;
-  labelHebrew?: string;
+  sampleContext?: SampleContext | null;
   pitchDataJson?: string | Record<string, any>;
 }
 
 interface TaamRecord {
   nameHebrew: string;
   descriptionHebrew?: string;
-  wordImageUrl?: string | null;
-  symbolImageUrl?: string | null;
   taamSound?: TaamSoundRecord | null;
   taamSamples?: TaamSoundRecord[];
 }
@@ -81,21 +81,42 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [selectedWords, setSelectedWords] = useState<number[]>([]);
+  const [readingEvaluated, setReadingEvaluated] = useState(false);
+  const [passedIntroId, setPassedIntroId] = useState<string | null>(null);
   const [selectedSign, setSelectedSign] = useState<string | null>(null);
   const [matches, setMatches] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<ExerciseStatus>('idle');
-  const [showCalibration, setShowCalibration] = useState(false);
   const [taamim, setTaamim] = useState<TaamRecord[] | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const usesMaarichGames = unitId === 1 && lessonId === 1 && part === 2 && !reviewTrope;
+  const usesTropeContrast = unitId === 1 && lessonId === 1 && part === 3 && !reviewTrope;
+  const introductoryCount = sessionExercises.filter((exercise) => exercise.kind === 'INTRO').length;
+  const practiceSlots = sessionExercises.length - introductoryCount;
+  const maarichGames = useMemo(() => {
+    const maarich = taamim?.find((taam) => taam.nameHebrew === 'מאריך');
+    return scheduleMaarichGames(usesMaarichGames ? maarich?.taamSamples ?? [] : [], practiceSlots);
+  }, [taamim, usesMaarichGames, practiceSlots]);
+  const contrastGames = useMemo(() => scheduleTropeContrast(
+    (usesTropeContrast && taamim?.find((taam) => taam.nameHebrew === 'מאריך')?.taamSamples) || [],
+    (usesTropeContrast && taamim?.find((taam) => taam.nameHebrew === 'טרחא')?.taamSamples) || [],
+    practiceSlots,
+  ), [taamim, usesTropeContrast, practiceSlots]);
 
   const currentExercise = sessionExercises[currentIndex];
+  const scheduledGame = maarichGames.get(currentIndex - introductoryCount);
+  const contrastGame = contrastGames.get(currentIndex - introductoryCount);
+  const hasSpecialGame = Boolean(scheduledGame || contrastGame);
+  const readingGame = scheduledGame?.kind === 'read-word' ? scheduledGame : undefined;
+  const maarichGame = scheduledGame?.kind === 'read-word' ? undefined : scheduledGame;
   const activeTaam = taamim?.find(
     (taam) => taam.nameHebrew.normalize('NFC') === currentExercise?.answer.normalize('NFC'),
   );
   const taamSound = activeTaam?.taamSound ?? undefined;
   const activeAudioUrl = currentExercise?.audioUrl ?? taamSound?.audioUrl;
   const example = currentExercise ? VERSE_EXAMPLES[currentExercise.answer] : undefined;
-  const listenChooseName = lessonKind !== 'intro';
-  const verseQuestion = currentExercise?.kind === 'COMPLETE_SEQUENCE' && example;
+  const verseQuestion = !hasSpecialGame && currentExercise?.kind === 'COMPLETE_SEQUENCE' && example;
 
   useEffect(() => {
     if (typeof user?.hearts === 'number') {
@@ -141,10 +162,16 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
         if (!response.ok) throw new Error('Failed to load taamim');
 
         const taamim: TaamRecord[] = await response.json();
-        if (isActive) setTaamim(taamim);
+        if (isActive) {
+          setTaamim(taamim);
+          setCatalogFailed(false);
+        }
       } catch (err) {
         console.warn('Failed to load taam sound:', API_ENDPOINTS.taamim.list, err);
-        if (isActive) setTaamim([]);
+        if (isActive) {
+          setTaamim([]);
+          setCatalogFailed(true);
+        }
       }
     };
 
@@ -152,9 +179,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     return () => {
       isActive = false;
     };
-  }, []);
-
-  if (showCalibration) return <AudioCalibrationScreen onBack={() => setShowCalibration(false)} />;
+  }, [catalogAttempt]);
 
   // Victory screen
   if (currentIndex >= sessionExercises.length) {
@@ -195,6 +220,8 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 
   const progress = (currentIndex + 1) / sessionExercises.length;
   const isIntro = currentExercise.kind === 'INTRO';
+  const introPassed = passedIntroId === currentExercise.id;
+  const introBlocked = isIntro && (taamim === null || catalogFailed || (!!taamSound?.id && !introPassed));
   const isMatching = currentExercise.kind === 'MATCH_TROPES';
   const matchingNames = isMatching ? currentExercise.options.slice(0, 2) : [];
   const matchingSigns = [...matchingNames].sort((first, second) => first.localeCompare(second, 'he'));
@@ -206,9 +233,12 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   };
 
   const handleAction = () => {
+    if (readingGame) {
+      if (readingEvaluated) advanceNext();
+      return;
+    }
     if (isIntro) {
-      // Advance to next
-      advanceNext();
+      if (!introBlocked) advanceNext();
       return;
     }
 
@@ -217,7 +247,11 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     }
 
     if (status === 'ready') {
-      const isCorrect = isMatching
+      const isCorrect = contrastGame
+        ? selectedOption === contrastGame.correctId
+        : maarichGame
+        ? isMaarichGameCorrect(maarichGame, selectedWords)
+        : isMatching
         ? matchingSigns.every((sign) => matches[sign] === sign)
         : verseQuestion
         ? verseQuestion.matches.includes(Number(selectedOption))
@@ -243,6 +277,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     if (status === 'wrong') {
       // Allow retry
       setSelectedOption(null);
+      setSelectedWords([]);
       setSelectedSign(null);
       setMatches({});
       setStatus('idle');
@@ -251,6 +286,9 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 
   const advanceNext = () => {
     setSelectedOption(null);
+    setSelectedWords([]);
+    setReadingEvaluated(false);
+    setPassedIntroId(null);
     setSelectedSign(null);
     setMatches({});
     setStatus('idle');
@@ -259,14 +297,25 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   };
 
   const getButtonLabel = () => {
+    if (readingGame) return 'המשך';
     if (isIntro) return sessionExercises[currentIndex + 1]?.kind === 'INTRO' ? 'המשך' : 'המשך לזיהוי';
     if (status === 'correct') return 'המשך';
     if (status === 'wrong') return 'נסה שוב';
     return 'בדיקה';
   };
 
-  const waitingForCatalog = taamim === null && (isIntro || currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL');
-  const isButtonDisabled = !isIntro && (waitingForCatalog || status === 'idle');
+  const waitingForCatalog = taamim === null && (usesMaarichGames || usesTropeContrast || isIntro || currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL');
+  const isButtonDisabled = readingGame ? !readingEvaluated
+    : isIntro ? introBlocked : waitingForCatalog || status === 'idle';
+
+  const selectMaarichWord = (index: number) => {
+    if (!maarichGame || status === 'correct' || status === 'wrong') return;
+    const next = maarichGame.kind === 'listen-word' ? [index]
+      : selectedWords.includes(index) ? selectedWords.filter((wordIndex) => wordIndex !== index)
+      : [...selectedWords, index];
+    setSelectedWords(next);
+    setStatus(next.length ? 'ready' : 'idle');
+  };
 
   return (
     <ExerciseLayout
@@ -276,9 +325,14 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       title={title}
       subtitle={`יחידה ${unitId} · חלק ${part} מתוך ${partCount}`}
       category={LESSON_KINDS[lessonKind].label}
+      scrollable={!isIntro}
       status={status}
       feedbackText={status === 'wrong'
-        ? verseQuestion
+        ? contrastGame
+          ? `✕ שמעת ${contrastGame.target} בהקלטה ${contrastGame.clips[0].id === contrastGame.correctId ? 'א׳' : 'ב׳'}`
+          : maarichGame
+          ? '✕ נסה שוב'
+          : verseQuestion
           ? `✕ הטעם מופיע במילה ${verseQuestion.words[verseQuestion.matches[0]]}`
           : isMatching ? '✕ בדקו את הסימנים ונסו להתאים שוב'
             : `✕ התשובה היא ${currentExercise.answer}${activeTaam?.descriptionHebrew ? ` · ${activeTaam.descriptionHebrew}` : ''}`
@@ -289,57 +343,113 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     >
       {isIntro && (
         <View style={styles.introContainer}>
-          <Text style={styles.promptText}>{lessonKind === 'review' ? 'נזכרים בצלילים' : currentExercise.answer}</Text>
-          <Text style={styles.helper}>
-            {lessonKind === 'review'
-              ? currentExercise.unitId < unitId ? 'טעם מהיחידה הקודמת' : 'טעם מהיחידה הנוכחית'
-              : activeAudioUrl ? 'איך הסימן נראה ואיך הטעם נשמע' : 'איך הסימן נראה'}
-          </Text>
           <TropeCard
             name={currentExercise.answer}
-            wordImageUrl={currentExercise.wordImageUrl ?? activeTaam?.wordImageUrl ?? undefined}
-            size="lg"
+            size="sm"
             status="selected"
             style={styles.introCard}
           />
-          {example && <HebrewVerseText>{example.words.join(' ')}</HebrewVerseText>}
-          {activeTaam?.descriptionHebrew && <Text style={styles.helper}>{activeTaam.descriptionHebrew}</Text>}
-          {waitingForCatalog && <ActivityIndicator color={theme.colors.primary} accessibilityLabel="טוען הקלטות" />}
-          {activeAudioUrl && <View style={styles.audioWrapper}>
-            <AudioPlayerButton key={activeAudioUrl} audioUrl={activeAudioUrl} />
-          </View>}
-          {activeTaam?.taamSamples?.filter((sample) => sample.audioUrl).map((sample, index) => (
-            <View key={sample.id} style={styles.audioWrapper}>
-              <Text style={styles.helper}>{sample.labelHebrew ?? `דוגמה ${index + 1}`}</Text>
-              <AudioPlayerButton audioUrl={sample.audioUrl} />
-            </View>
-          ))}
-          {taamSound?.id && <VoicePracticePanel
+          {waitingForCatalog ? (
+            <ActivityIndicator color={theme.colors.primary} accessibilityLabel="טוען את התרגיל" />
+          ) : catalogFailed ? (
+            <TouchableOpacity accessibilityRole="button" style={theme.presets.buttons.primary.container} onPress={() => {
+              setTaamim(null);
+              setCatalogAttempt((attempt) => attempt + 1);
+            }}>
+              <Text style={theme.presets.buttons.primary.text}>טעינה מחדש של התרגיל</Text>
+            </TouchableOpacity>
+          ) : taamSound?.id ? (
+            <>
+              <Text style={[styles.helper, body]}>הקלט את הטעם כדי להמשיך</Text>
+              <VoicePracticePanel
+                key={currentExercise.id}
+                compact
+                userId={user?.id}
+                referenceRecordingId={taamSound.id}
+                referenceBeforePracticeUrl={taamSound.audioUrl}
+                referencePoints={__DEV__ ? referencePoints : undefined}
+                durationMs={referenceDurationMs}
+                onAttemptStarted={() => setPassedIntroId(null)}
+                onEvaluated={(result) => {
+                  setPassedIntroId(result.isPassed === true ? currentExercise.id : null);
+                  if (user && result.xpEarned) syncUserStats({ totalXp: user.totalXp + result.xpEarned });
+                }}
+              />
+            </>
+          ) : <Text style={[styles.helper, body]}>הכר את סימן הטעם</Text>}
+        </View>
+      )}
+
+      {contrastGame && (
+        <TropeContrastGame key={currentExercise.id} round={contrastGame} selected={selectedOption}
+          status={status} onSelect={handleSelectOption} />
+      )}
+
+      {readingGame && (
+        <View style={styles.promptWrapper}>
+          <Text style={[styles.promptText, heading]}>קרא את המילה לפי הטעם</Text>
+          <HebrewVerseText fontSize={42}>{readingGame.target}</HebrewVerseText>
+          <Text style={[styles.helper, body]}>{readingGame.source}</Text>
+          <VoicePracticePanel
+            key={readingGame.referenceId}
             userId={user?.id}
-            referenceRecordingId={taamSound?.id}
-            referencePoints={referencePoints}
-            durationMs={referenceDurationMs}
-            onEvaluated={(evalResult) => {
-              if (user && evalResult.xpEarned) {
-                syncUserStats({ totalXp: user.totalXp + evalResult.xpEarned });
-              }
+            referenceRecordingId={readingGame.referenceId}
+            exampleAfterEvaluationUrl={readingGame.audioUrl}
+            onAttemptStarted={() => setReadingEvaluated(false)}
+            onEvaluated={(result) => {
+              setReadingEvaluated(true);
+              if (user && result.xpEarned) syncUserStats({ totalXp: user.totalXp + result.xpEarned });
             }}
-          />}
-          {taamSound?.id && <TouchableOpacity accessibilityRole="button" onPress={() => setShowCalibration(true)} style={styles.backToMap}>
-            <Text style={styles.helper}>כיול שמע ומיקרופון</Text>
-          </TouchableOpacity>}
+          />
+        </View>
+      )}
+
+      {maarichGame && (
+        <View style={styles.promptWrapper}>
+          <Text style={[styles.promptText, heading]}>
+            {maarichGame.kind === 'listen-word' ? 'איזו מילה שמעת?' : 'סמן את כל המילים עם מאריך'}
+          </Text>
+          {maarichGame.kind === 'listen-word' && (
+            <AudioPlayerButton key={maarichGame.audioUrl} audioUrl={maarichGame.audioUrl} />
+          )}
+          {maarichGame.kind === 'find-all' && (
+            <Text style={[styles.helper, body]} accessibilityLiveRegion="polite">
+              {selectedWords.length} מתוך {maarichGame.matches.length} מילים סומנו
+            </Text>
+          )}
+          <View style={[styles.verseWords, styles.gameWords]}>
+            {maarichGame.words.map((word, index) => (
+              <TouchableOpacity
+                key={index}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedWords.includes(index) }}
+                disabled={status === 'correct' || status === 'wrong'}
+                onPress={() => selectMaarichWord(index)}
+                style={[styles.verseWord, selectedWords.includes(index) && styles.verseWordSelected]}
+              >
+                <HebrewVerseText>{word}</HebrewVerseText>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {status === 'correct' && (
+            <>
+              <HebrewVerseText>{maarichGame.target}</HebrewVerseText>
+              <Text style={[styles.helper, body]}>{maarichGame.source}</Text>
+              {maarichGame.kind === 'find-all' && <AudioPlayerButton audioUrl={maarichGame.audioUrl} />}
+            </>
+          )}
         </View>
       )}
 
       {!isIntro && waitingForCatalog && (
         <View style={styles.promptWrapper}>
-          <Text style={styles.promptText}>איזה טעם שמעת?</Text>
+          <Text style={styles.promptText}>טוען הקלטות</Text>
           <ActivityIndicator color={theme.colors.primary} accessibilityLabel="טוען הקלטה" />
         </View>
       )}
 
       {/* 2. CHOOSE_TROPE Stage */}
-      {(currentExercise.kind === 'CHOOSE_TROPE' ||
+      {!hasSpecialGame && !waitingForCatalog && (currentExercise.kind === 'CHOOSE_TROPE' ||
         (currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL' && !waitingForCatalog && !activeAudioUrl)) && (
         <View style={styles.chooseContainer}>
           <View style={styles.promptWrapper}>
@@ -383,18 +493,16 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       )}
 
       {/* 2B. LISTEN_CHOOSE_SYMBOL Reverse Stage (Audio -> Symbol) */}
-      {currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL' && activeAudioUrl && (
+      {!hasSpecialGame && currentExercise.kind === 'LISTEN_CHOOSE_SYMBOL' && activeAudioUrl && (
         <View style={styles.chooseContainer}>
           <View style={styles.promptWrapper}>
-            <Text style={styles.promptText}>
-              {listenChooseName ? 'איזה טעם שמעת?' : 'איזה סימן טעם שמעת?'}
-            </Text>
+            <Text style={styles.promptText}>איזה סימן מתאים לטעם ששמעת?</Text>
             <AudioPlayerButton key={activeAudioUrl} audioUrl={activeAudioUrl} />
             <Text style={styles.helper}>אפשר להאזין שוב</Text>
           </View>
 
           <View style={styles.optionsGrid}>
-            {currentExercise.options.map((option) => {
+            {currentExercise.options.map((option, index) => {
               const isSelected = selectedOption === option;
               let cardStatus: 'default' | 'selected' | 'correct' | 'wrong' = 'default';
               if (isSelected) {
@@ -407,8 +515,9 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
                 <TropeCard
                   key={option}
                   name={option}
+                  accessibilityLabel={`סימן ${index + 1}`}
                   size="md"
-                  displayMode={listenChooseName ? 'nameOnly' : 'symbolOnly'}
+                  displayMode="symbolOnly"
                   status={cardStatus}
                   onPress={() => handleSelectOption(option)}
                   disabled={status === 'correct'}
@@ -421,7 +530,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       )}
 
       {/* 3. COMPLETE_SEQUENCE Stage */}
-      {isMatching && (
+      {isMatching && !hasSpecialGame && !waitingForCatalog && (
         <View style={styles.promptWrapper}>
           <Text style={styles.promptText}>התאימו כל סימן לשם הטעם</Text>
           <Text style={styles.helper}>בחרו סימן, ואז בחרו את שמו.</Text>
@@ -485,7 +594,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
           <Text style={styles.helper}>{verseQuestion.source}</Text>
         </View>
       )}
-      {currentExercise.kind === 'COMPLETE_SEQUENCE' && !verseQuestion && (
+      {!hasSpecialGame && currentExercise.kind === 'COMPLETE_SEQUENCE' && !verseQuestion && (
         <View style={styles.sequenceContainer}>
           <Text style={styles.sequencePrompt}>השלם את הטעם החסר ברצף:</Text>
 
@@ -556,14 +665,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    paddingVertical: theme.spacing.md,
+    gap: theme.spacing.xs,
   },
   introCard: {
-    marginVertical: theme.spacing.md,
     width: '100%',
-  },
-  audioWrapper: {
-    marginVertical: theme.spacing.md,
   },
   helper: {
     fontFamily: fontRegular,
@@ -611,6 +716,7 @@ const styles = StyleSheet.create({
     ...theme.layoutDirection.ltr, flexDirection: 'row-reverse', flexWrap: 'wrap',
     justifyContent: 'flex-start', alignSelf: 'stretch', gap: theme.spacing.xs,
   },
+  gameWords: { marginTop: theme.spacing.sm, marginBottom: theme.spacing.sm },
   verseWord: {
     minHeight: 48, minWidth: 48, justifyContent: 'center',
     paddingHorizontal: theme.spacing.sm, borderRadius: theme.borderRadius.sm,

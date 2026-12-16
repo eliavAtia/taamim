@@ -9,9 +9,9 @@ import { PathIcon, PathIconName } from '../components/PathIcon';
 import { PracticeScreen } from './PracticeScreen';
 import { CURRICULUM_UNITS, CurriculumLesson, getPartTitle, LESSON_KINDS } from '../utils/lessonBuilder';
 
-const OFFSETS = [-78, 40, -42, 48, -38, -78, -30, 42];
+const PATH_SWAY = 56;
 const ROW_HEIGHT = 94;
-const DIVIDER_HEIGHT = 16;
+const DIVIDER_HEIGHT = 64;
 const TRACK_WIDTH = 176;
 const RING_RADIUS = 30;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -19,26 +19,25 @@ const CARD_EDGE = 12;
 const CARD_GAP = 12;
 const { colors, spacing, borderRadius, typography } = theme;
 
-const lessonOffset = (index: number) => OFFSETS[index % OFFSETS.length];
+const lessonOffset = (index: number, count: number) =>
+  count < 2 ? 0 : Math.round(PATH_SWAY * Math.sin(2 * Math.PI * index / (count - 1)));
 
 let sectionTop = 0;
-const sections = CURRICULUM_UNITS.map((unit, unitIndex) => {
+const sections = CURRICULUM_UNITS.map((unit) => {
   const top = sectionTop;
   const height = DIVIDER_HEIGHT + unit.lessons.length * ROW_HEIGHT;
   sectionTop += height;
   const firstY = DIVIDER_HEIGHT + ROW_HEIGHT / 2;
-  const x = (index: number) => TRACK_WIDTH / 2 + lessonOffset(index);
-  const previous = CURRICULUM_UNITS[unitIndex - 1];
-  const startX = previous ? x(previous.lessons.length - 1) : x(0);
+  const offsets = unit.lessons.map((_, index) => lessonOffset(index, unit.lessons.length));
+  const x = (index: number) => TRACK_WIDTH / 2 + offsets[index];
   const path = [
-    previous ? `M ${startX} 0 C ${startX} ${firstY / 2} ${x(0)} ${firstY / 2} ${x(0)} ${firstY}` : `M ${x(0)} ${firstY}`,
+    `M ${x(0)} ${firstY}`,
     ...unit.lessons.slice(1).map((_, index) => {
       const middle = firstY + (index + 0.5) * ROW_HEIGHT;
       return `C ${x(index)} ${middle} ${x(index + 1)} ${middle} ${x(index + 1)} ${middle + ROW_HEIGHT / 2}`;
     }),
-    unitIndex < CURRICULUM_UNITS.length - 1 ? `V ${height}` : '',
   ].join(' ');
-  return { unit, top, height, path };
+  return { unit, top, height, path, offsets };
 });
 const getVisibleUnit = (offset: number) => (sections.findLast(({ top }) => top <= offset + 1) ?? sections[0]).unit;
 
@@ -193,13 +192,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
           scrollEventThrottle={32}
         >
           {preview && <Pressable accessible={false} onPress={() => setPreview(null)} style={StyleSheet.absoluteFill} />}
-          {sections.map(({ unit, top, height, path }) => {
+          {sections.map(({ unit, top, height, path, offsets }) => {
             const next = unit.lessons.findIndex((lesson) => counts(lesson) < lesson.parts);
             const unlocked = unit.id <= 2 || completedLessonKeys.some(
               (key) => key.startsWith(`${unit.id - 1}-`) || key.startsWith(`${unit.id}-`),
             );
             return (
-              <View key={unit.id} style={styles.section} pointerEvents="box-none">
+              <View key={unit.id} pointerEvents="box-none">
+                <View style={styles.divider} pointerEvents="none">
+                  <View style={styles.dividerLine} />
+                  <View style={styles.dividerLabel}>
+                    <Text
+                      accessibilityRole="header"
+                      accessibilityLabel={`תחילת יחידה ${unit.id}, ${unit.title}`}
+                      numberOfLines={2}
+                      style={[styles.dividerText, headingFont]}
+                    >
+                      {unit.title}
+                    </Text>
+                  </View>
+                  <View style={styles.dividerLine} />
+                </View>
                 <View style={styles.track} pointerEvents="none">
                   <Svg width={TRACK_WIDTH} height={height} accessible={false}>
                     <Path d={path} stroke={colors.primarySoft} strokeWidth={4} fill="none" />
@@ -213,7 +226,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
                   const part = done ? 1 : count + 1;
                   const { label } = LESSON_KINDS[lesson.kind];
                   const selected = preview?.lesson === lesson;
-                  const offsetX = lessonOffset(index);
+                  const offsetX = offsets[index];
                   const segment = RING_CIRCUMFERENCE / lesson.parts;
                   const progressColor = done ? colors.successDark : colors.primaryDark;
                   const icon: PathIconName = done ? 'check' : locked ? 'lock' : count === 0 ? 'play' : kindIcons[lesson.kind];
@@ -329,7 +342,16 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   bannerTitle: { ...theme.layoutDirection.rtl, flex: 1, textAlign: 'right', fontSize: typography.sizes.lg, color: colors.textOnPrimary },
-  section: { paddingTop: DIVIDER_HEIGHT },
+  divider: {
+    height: DIVIDER_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  dividerLine: { flex: 1, minWidth: spacing.sm, height: 1, backgroundColor: colors.primarySoft },
+  dividerLabel: {
+    maxWidth: '78%', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
+    backgroundColor: colors.primaryLight, borderRadius: borderRadius.md,
+  },
+  dividerText: { color: colors.primaryDark, fontSize: typography.sizes.sm, textAlign: 'center' },
   track: { position: 'absolute', top: 0, alignSelf: 'center' },
   station: { height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center', ...theme.layoutDirection.ltr },
   stationButton: {

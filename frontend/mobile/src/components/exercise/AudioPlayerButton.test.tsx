@@ -90,4 +90,24 @@ describe('AudioPlayerButton', () => {
     expect(mockPlay).toHaveBeenCalledTimes(1);
     expect(callOrder).toEqual(['seekTo', 'play']);
   });
+
+  it('stops the first contrast clip when the second starts', async () => {
+    const first = { play: jest.fn(), pause: jest.fn() };
+    const second = { play: jest.fn(), pause: jest.fn() };
+    (useAudioPlayer as jest.Mock).mockImplementation((source: string) =>
+      source.endsWith('first.m4a') ? first : second,
+    );
+    const playbackGroup = {};
+    const { getByLabelText } = await render(
+      <>
+        <AudioPlayerButton audioUrl="/first.m4a" label="השמע א׳" playbackGroup={playbackGroup} />
+        <AudioPlayerButton audioUrl="/second.m4a" label="השמע ב׳" playbackGroup={playbackGroup} />
+      </>,
+    );
+    await fireEvent.press(getByLabelText('השמע א׳'));
+    await fireEvent.press(getByLabelText('השמע ב׳'));
+    expect(first.play).toHaveBeenCalledTimes(1);
+    expect(first.pause).toHaveBeenCalledTimes(1);
+    expect(second.play).toHaveBeenCalledTimes(1);
+  });
 });

@@ -53,7 +53,11 @@ export class AudioController {
     const audio = await this.audioService.getReferenceAudio(id);
     this.logger.log(`Serving reference audio ${id} (${audio.fileName}, ${audio.contentType})`);
     response.setHeader('Content-Type', audio.contentType);
-    response.setHeader('Content-Disposition', `inline; filename="${audio.fileName}"`);
+    const fallback = audio.fileName.replace(/[^\x20-\x7E]|["\\]/g, '_');
+    const encoded = encodeURIComponent(audio.fileName).replace(/['()*]/g, (char) =>
+      `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    response.setHeader('Content-Disposition', `inline; filename="${fallback}"; filename*=UTF-8''${encoded}`);
     return response.sendFile(audio.filePath);
   }
 }

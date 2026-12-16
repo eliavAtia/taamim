@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { writeCourseProgress } from '../utils/courseProgress';
 import { HomeScreen } from './HomeScreen';
@@ -50,7 +50,7 @@ beforeEach(() => mockFiles.clear());
 it('updates the same lesson after each part and restores part 3 after reopening', async () => {
   const first = await openDemo();
   for (const part of [1, 2]) {
-    const name = `מאריך ותרחא, היכרות, ${part - 1} מתוך 3 חלקים הושלמו`;
+    const name = `מאריך וטרחא, היכרות, ${part - 1} מתוך 3 חלקים הושלמו`;
     expect(first.getAllByLabelText(name)).toHaveLength(1);
     await fireEvent.press(first.getByLabelText(name));
     await fireEvent.press(first.getByRole('button', { name: part === 1 ? 'התחלת שיעור' : 'המשך לשיעור' }));
@@ -61,7 +61,7 @@ it('updates the same lesson after each part and restores part 3 after reopening'
   await first.unmount();
 
   const reopened = await openDemo();
-  const lesson = reopened.getByLabelText('מאריך ותרחא, היכרות, 2 מתוך 3 חלקים הושלמו');
+  const lesson = reopened.getByLabelText('מאריך וטרחא, היכרות, 2 מתוך 3 חלקים הושלמו');
   await fireEvent.press(lesson);
   expect(reopened.getByText('2/3')).toBeTruthy();
   await fireEvent.press(reopened.getByRole('button', { name: 'המשך לשיעור' }));
@@ -74,7 +74,7 @@ it('opens part 2 of a two-part lesson from its single map node and keeps complet
     lessons: Array.from({ length: 10 }, (_, index) => `1-${index + 1}`),
   });
   const screen = await openDemo();
-  expect(screen.getByLabelText('מאריך ותרחא, היכרות, 3 מתוך 3 חלקים הושלמו, השיעור הושלם')).toBeTruthy();
+  expect(screen.getByLabelText('מאריך וטרחא, היכרות, 3 מתוך 3 חלקים הושלמו, השיעור הושלם')).toBeTruthy();
   const name = 'רצפים בפסוק, תרגול, 1 מתוך 2 חלקים הושלמו';
   expect(screen.getAllByLabelText(name)).toHaveLength(1);
   await fireEvent.press(screen.getByLabelText(name));
@@ -86,18 +86,20 @@ it('opens part 2 of a two-part lesson from its single map node and keeps complet
 it('changes the pinned unit in both scroll directions and shows lesson details only after selection', async () => {
   const screen = await openDemo();
   const path = screen.getByTestId('learning-path');
-  expect(screen.getByText('טעמי סוף פסוק')).toBeTruthy();
+  const banner = within(screen.getByTestId('visible-unit'));
+  expect(banner.getByText('טעמי סוף פסוק')).toBeTruthy();
+  expect(within(path).getByLabelText('תחילת יחידה 2, שופר מהפך ופשטא')).toBeTruthy();
   expect(screen.getByLabelText('120 נקודות ניסיון')).toBeTruthy();
   expect(screen.getByLabelText('3 ימי רצף')).toBeTruthy();
   expect(screen.getByLabelText('5 לבבות נותרו')).toBeTruthy();
-  expect(screen.queryByText('מאריך ותרחא')).toBeNull();
+  expect(screen.queryByText('מאריך וטרחא')).toBeNull();
   await fireEvent.scroll(path, { nativeEvent: { contentOffset: { x: 0, y: 1200 } } });
-  expect(screen.queryByText('טעמי סוף פסוק')).toBeNull();
-  expect(screen.getByText('שופר מהפך ופשטא')).toBeTruthy();
+  expect(banner.queryByText('טעמי סוף פסוק')).toBeNull();
+  expect(banner.getByText('שופר מהפך ופשטא')).toBeTruthy();
   await fireEvent.scroll(path, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
-  expect(screen.getByText('טעמי סוף פסוק')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('מאריך ותרחא, היכרות, 0 מתוך 3 חלקים הושלמו'));
-  expect(screen.getByText('מאריך ותרחא')).toBeTruthy();
+  expect(banner.getByText('טעמי סוף פסוק')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('מאריך וטרחא, היכרות, 0 מתוך 3 חלקים הושלמו'));
+  expect(screen.getByText('מאריך וטרחא')).toBeTruthy();
   expect(screen.getByText('0/3')).toBeTruthy();
   expect(screen.queryByText('חלק פתוח 1')).toBeNull();
   await fireEvent.press(screen.getByLabelText('מאריך במוקד, תרגול, 0 מתוך 3 חלקים הושלמו, נעול'));

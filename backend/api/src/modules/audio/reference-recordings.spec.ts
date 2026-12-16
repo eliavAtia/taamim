@@ -16,7 +16,7 @@ const SEEDED_RECORDINGS = [
   },
   {
     taamId: 'seed-taam-tarha',
-    nameHebrew: 'תרחא',
+    nameHebrew: 'טרחא',
     recordingId: 'taam-sound-tarha',
     storagePath: 'storage/reference-audio/tarha.ogg',
   },

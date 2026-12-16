@@ -28,9 +28,9 @@ const taamim = [
   ['shnei-gerishin', 'שני גרישין', 'Shnei Gerishin', 'MAFSIK', '\u059E', 'U+059E'],
   ['trei-taamei', 'תרי טעמי', 'Trei Taamei', 'MESHART', '\u05A9', 'U+05A9'],
   ['darga-tevir', 'דרגא תביר', 'Darga Tevir', 'MAFSIK', '\u05A7\u059B', 'U+05A7 U+059B'],
-  ['maarikh-tarha-etnah', 'מאריך תרחא אתנח', 'Maarikh Tarha Etnah', 'MAFSIK', '\u05BD\u0596\u0591', 'U+05BD U+0596 U+0591'],
+  ['maarikh-tarha-etnah', 'מאריך טרחא אתנח', 'Maarikh Tarha Etnah', 'MAFSIK', '\u05BD\u0596\u0591', 'U+05BD U+0596 U+0591'],
   ['yetiv', 'יתיב', 'Yetiv', 'MAFSIK', '\u059A', 'U+059A'],
-  ['maarikh-tarha-sof-pasuq', 'מאריך תרחא סוף פסוק', 'Maarikh Tarha Sof Pasuq', 'MAFSIK', '\u05BD\u0596\u05C3', 'U+05BD U+0596 U+05C3'],
+  ['maarikh-tarha-sof-pasuq', 'מאריך טרחא סוף פסוק', 'Maarikh Tarha Sof Pasuq', 'MAFSIK', '\u05BD\u0596\u05C3', 'U+05BD U+0596 U+05C3'],
   ['yareah-ben-yomo', 'ירח בן יומו', 'Yareah Ben Yomo', 'MESHART', '\u05AA', 'U+05AA'],
   ['qarnei-farah', 'קרני פרה', 'Qarnei Farah', 'MAFSIK', '\u059F', 'U+059F'],
   ['tarsa', 'תרסא', 'Tarsa', 'MESHART', '\u059C', 'U+059C'],
@@ -53,9 +53,9 @@ const unit1Tropes = [
     nameHebrew: 'מאריך',
     nameEnglish: 'Maarich',
     category: 'MESHART',
-    unicodeSymbol: '\u05BD',
-    unicodeHex: 'U+05BD',
-    descriptionHebrew: 'טעם משרת המקדים את התרחא. תנועה מתונה ומאריכה אל קו הבסיס.',
+    unicodeSymbol: '\u05A5',
+    unicodeHex: 'U+05A5',
+    descriptionHebrew: 'טעם משרת המקדים את הטרחא. תנועה מתונה ומאריכה אל קו הבסיס.',
     fileName: 'maarich.ogg',
     durationMs: 950,
     keyframes: [
@@ -68,7 +68,7 @@ const unit1Tropes = [
   },
   {
     slug: 'tarha',
-    nameHebrew: 'תרחא',
+    nameHebrew: 'טרחא',
     nameEnglish: 'Tarha',
     category: 'MESHART',
     unicodeSymbol: '\u0596',
@@ -226,13 +226,13 @@ async function main() {
     where: { id: ids.unit },
     update: {
       titleHebrew: 'יחידה 1: טעמי סוף פסוק',
-      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, תרחא, אתנח וסוף פסוק.',
+      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, טרחא, אתנח וסוף פסוק.',
       orderIndex: 1,
     },
     create: {
       id: ids.unit,
       titleHebrew: 'יחידה 1: טעמי סוף פסוק',
-      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, תרחא, אתנח וסוף פסוק.',
+      descriptionHebrew: 'ארבעת הטעמים היסודיים של סוף הפסוק במסורת מרוקו: מאריך, טרחא, אתנח וסוף פסוק.',
       orderIndex: 1,
     },
   });
@@ -350,7 +350,7 @@ async function main() {
   }
 
   console.log(
-    `Seeded Unit 1 ("טעמי סוף פסוק") with 4 atomic tropes (מאריך, תרחא, אתנח, סוף פסוק) and full audio pitch data.`,
+    `Seeded Unit 1 ("טעמי סוף פסוק") with 4 atomic tropes (מאריך, טרחא, אתנח, סוף פסוק) and full audio pitch data.`,
   );
 }
 

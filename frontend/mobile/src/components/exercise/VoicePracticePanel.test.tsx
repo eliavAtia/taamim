@@ -229,4 +229,33 @@ describe('VoicePracticePanel', () => {
     );
     expect(retryHint).toContain('לשיר את הטעם במלואו');
   });
+
+  it('calls onAttemptStarted and unlocks example audio after evaluation while keeping 3-tier result card', async () => {
+    const onAttemptStarted = jest.fn();
+    const { getByLabelText, getByText, queryByLabelText, getByTestId } = await render(
+      <VoicePracticePanel
+        userId="user-david"
+        referenceRecordingId="maarich-verse-08"
+        referenceBeforePracticeUrl="/audio/reference-recordings/taam-sound-maarich/file"
+        exampleAfterEvaluationUrl="/audio/reference-recordings/maarich-verse-08/file"
+        onAttemptStarted={onAttemptStarted}
+      />,
+    );
+
+    expect(getByLabelText('השמע את הטעם')).toBeTruthy();
+    expect(queryByLabelText('השמעת הדוגמה')).toBeNull();
+
+    await fireEvent.press(getByLabelText('התחלת הקלטת הטעם'));
+    expect(onAttemptStarted).toHaveBeenCalledTimes(1);
+    expect(queryByLabelText('השמעת הדוגמה')).toBeNull();
+
+    await waitFor(() => expect(mockRecord).toHaveBeenCalledTimes(1));
+    await fireEvent.press(getByLabelText('עצירת הקלטה ושליחה לבדיקה'));
+
+    await waitFor(() => {
+      expect(getByTestId('voice-result-tier').props.children).toBe('👏 ביצוע מצוין!');
+      expect(getByText('93%')).toBeTruthy();
+      expect(getByLabelText('השמעת הדוגמה')).toBeTruthy();
+    });
+  });
 });

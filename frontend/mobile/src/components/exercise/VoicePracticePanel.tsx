@@ -6,7 +6,16 @@
  * 3. הצגת משוב פדגוגי, ציון דיוק קולי וקצבי, ונקודות XP
  */
 import React, { useEffect, useState, useRef } from 'react';
-import { ActivityIndicator, Linking, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -100,7 +109,11 @@ export interface VoicePracticePanelProps {
   referencePoints?: ReferencePoint[];
   durationMs?: number;
   onEvaluated?: (result: EvaluationResult) => void;
+  onAttemptStarted?: () => void;
+  referenceBeforePracticeUrl?: string;
+  exampleAfterEvaluationUrl?: string;
   calibration?: boolean;
+  compact?: boolean;
 }
 
 // שלבי התהליך: המתנה, מקליט, מעלה לבדיקה, הצלחה, שגיאה
@@ -112,9 +125,15 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   referencePoints,
   durationMs = 2000,
   onEvaluated,
+  onAttemptStarted,
+  referenceBeforePracticeUrl,
+  exampleAfterEvaluationUrl,
   calibration = false,
+  compact = false,
 }) => {
   const effectiveUserId = userId || 'seed-user-david-001';
+  const { height: windowHeight } = useWindowDimensions();
+  const compactGraphHeight = Math.max(56, Math.min(112, windowHeight - 470));
 
   const [phase, setPhase] = useState<EvaluationPhase>('idle');
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -189,6 +208,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   };
 
   const startRecording = async () => {
+    onAttemptStarted?.();
     setErrorMessage(null);
     setPermissionBlocked(false);
     setRecordingUri(null);
@@ -326,10 +346,11 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     coachingHint && coachingHint !== result?.feedbackHebrew?.trim() ? coachingHint : null;
 
   return (
-    <View style={styles.container} onLayout={(event) => setGraphWidth(event.nativeEvent.layout.width)}>
+    <View style={[styles.container, compact && styles.compact]} onLayout={(event) => setGraphWidth(event.nativeEvent.layout.width)}>
       {/* Pitch Contour Visualizer */}
       {!calibration && graphWidth > 0 && referencePoints?.length ? <PitchContourVisualizer
         width={graphWidth}
+        height={compact ? compactGraphHeight : undefined}
         referencePoints={referencePoints}
         durationMs={durationMs}
         progressMs={progressMs}
@@ -339,34 +360,40 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
       /> : null}
 
       {/* Recording Control Button */}
-      <TouchableOpacity
-        style={[
-          styles.recordButton,
-          isRecording && styles.recordButtonActive,
-          isUploading && styles.recordButtonDisabled,
-        ]}
-        onPress={() => {
-          if (isRecording) { void stopAndEvaluate(); return; }
-          setStarting(true);
-          void startRecording().finally(() => setStarting(false));
-        }}
-        disabled={isUploading || starting}
-        activeOpacity={0.82}
-        accessibilityRole="button"
-        accessibilityLabel={calibration
-          ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
-          : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
-      >
-        {isUploading || starting ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <Text style={[styles.recordButtonText, isRecording && styles.stopButtonText]}>
-            {isRecording
-              ? `${calibration ? 'עצירה' : 'עצירה ושליחה לבדיקה'} (${Math.max(1, elapsedSec)} שנ׳)`
-              : recordingUri ? 'הקלטה מחדש' : calibration ? 'בדיקת מיקרופון' : 'הקלט אותי 🎤'}
-          </Text>
+      <View style={styles.controls}>
+        {referenceBeforePracticeUrl && !isRecording && !isUploading && !starting && (
+          <AudioPlayerButton audioUrl={referenceBeforePracticeUrl} label="השמע את הטעם" />
         )}
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={[
+            styles.recordButton,
+            compact && styles.compactRecordButton,
+            isRecording && styles.recordButtonActive,
+            isUploading && styles.recordButtonDisabled,
+          ]}
+          onPress={() => {
+            if (isRecording) { void stopAndEvaluate(); return; }
+            setStarting(true);
+            void startRecording().finally(() => setStarting(false));
+          }}
+          disabled={isUploading || starting}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel={calibration
+            ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
+            : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
+        >
+          {isUploading || starting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={[styles.recordButtonText, isRecording && styles.stopButtonText]}>
+              {isRecording
+                ? `${calibration ? 'עצירה' : 'עצירה ושליחה לבדיקה'} (${Math.max(1, elapsedSec)} שנ׳)`
+                : recordingUri ? 'הקלטה מחדש' : calibration ? 'בדיקת מיקרופון' : 'הקלט אותי 🎤'}
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
 
       {isUploading && <Text style={styles.helperText}>{calibration ? 'שומר הקלטה…' : 'בודק את ההקלטה…'}</Text>}
       {errorMessage && <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>}
@@ -374,7 +401,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
         <Text style={styles.helperText}>פתיחת הגדרות המכשיר</Text>
       </TouchableOpacity>}
       {calibration && phase === 'success' && <Text style={styles.helperText}>✓ ההקלטה נשמרה לבדיקה</Text>}
-      {recordingUri && !isRecording && !isUploading && (
+      {!compact && recordingUri && !isRecording && !isUploading && (
         <AudioPlayerButton audioUrl={recordingUri} label="השמעת ההקלטה שלי" />
       )}
 
@@ -439,6 +466,9 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           </Text>
         </View>
       )}
+      {result && exampleAfterEvaluationUrl && (
+        <AudioPlayerButton audioUrl={exampleAfterEvaluationUrl} label="השמעת הדוגמה" />
+      )}
     </View>
   );
 };
@@ -450,6 +480,9 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
     gap: theme.spacing.sm,
   },
+  compact: { marginTop: 0, gap: theme.spacing.xs },
+  controls: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: theme.spacing.xs },
+  compactRecordButton: { minWidth: 120, paddingHorizontal: theme.spacing.sm },
   recordButton: {
     minWidth: 190,
     minHeight: 52,

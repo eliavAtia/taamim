@@ -1,3 +1,5 @@
+import { Difficulty, pickPracticeRounds, shuffle } from './gameSession';
+
 // ---------- Curriculum ----------
 
 export interface CurriculumLesson {
@@ -18,8 +20,8 @@ export const LESSON_KINDS = {
 } as const;
 
 const UNIT_ONE_PART_TITLES = [
-  ['מכירים את מאריך ותרחא', 'מאריך בכמה מילים', 'תרחא בכמה מילים'],
-  ['מתרגלים מאריך', 'מאריך לצד תרחא', 'מאריך בתוך רצף'],
+  ['מכירים את מאריך וטרחא', 'מאריך בכמה מילים', 'טרחא בכמה מילים'],
+  ['מתרגלים מאריך', 'מאריך לצד טרחא', 'מאריך בתוך רצף'],
 ];
 
 export const getPartTitle = (lesson: CurriculumLesson, part: number): string =>
@@ -69,7 +71,7 @@ const createUnit = (id: number, title: string, tropes: string[]): CurriculumUnit
 });
 
 export const CURRICULUM_UNITS: CurriculumUnit[] = [
-  createUnit(1, 'טעמי סוף פסוק', ['מאריך', 'תרחא', 'אתנח', 'סוף פסוק']),
+  createUnit(1, 'טעמי סוף פסוק', ['מאריך', 'טרחא', 'אתנח', 'סוף פסוק']),
   createUnit(2, 'שופר מהפך ופשטא', ['שופר מהפך', 'פשטא', 'זקף קטן']),
   createUnit(3, 'זקפים ויתיב', ['זקף גדול', 'יתיב', 'תרי קדמין']),
   createUnit(4, 'שופר הולך ורביע', ['שופר הולך', 'רביע']),
@@ -90,8 +92,8 @@ const DOTTED_CIRCLE = '\u25CC';
 const COMBINING_MARK = /^[\u0591-\u05AF\u05BD]/;
 
 const TROPE_MARKS: Record<string, string> = {
-  'מאריך': '\u05BD',
-  'תרחא': '\u0596',
+  'מאריך': '\u05A5',
+  'טרחא': '\u0596',
   'אתנח': '\u0591',
   'סוף פסוק': '\u05C3',
   'שופר מהפך': '\u05A4',
@@ -200,15 +202,6 @@ export const DEFAULT_EXERCISE_BANK: Exercise[] = buildExerciseBank();
 
 // ---------- Session engine ----------
 
-const shuffle = <T>(items: T[]): T[] => {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-};
-
 /** Options = answer + distractors drawn only from the lesson's unit. */
 const buildOptions = (exercise: Exercise, unitTropes: string[]): string[] => {
   if (exercise.kind === 'INTRO') return [];
@@ -218,14 +211,12 @@ const buildOptions = (exercise: Exercise, unitTropes: string[]): string[] => {
   return shuffle([exercise.answer, ...distractors]);
 };
 
-const takeShuffled = <T>(items: T[], count: number): T[] => {
-  if (items.length === 0 || count <= 0) return [];
-
-  const result: T[] = [];
-  while (result.length < count) {
-    result.push(...shuffle(items).slice(0, count - result.length));
-  }
-  return result;
+const exerciseDifficulty: Record<ExerciseKind, Difficulty> = {
+  INTRO: 1,
+  CHOOSE_TROPE: 1,
+  LISTEN_CHOOSE_SYMBOL: 1,
+  MATCH_TROPES: 2,
+  COMPLETE_SEQUENCE: 3,
 };
 
 export const buildSessionExercises = (
@@ -263,19 +254,20 @@ export const buildSessionExercises = (
     return exercise.kind === 'LISTEN_CHOOSE_SYMBOL';
   });
   const exerciseCount = lesson.parts === 2 ? 10 : EXERCISES_PER_LESSON;
-  const prioritized = lesson.kind === 'practice' || focus.length === 1
-    ? shuffle(preferred.filter((exercise) => exercise.answer === (reviewTrope ?? focus[0]))).slice(0, 1)
+  const difficulty: Difficulty = lessonId === 11 || part >= 3 ? 3 : part === 2 ? 2 : 1;
+  const matching: Exercise[] = lesson.kind === 'practice' && options.length > 1
+    ? practicePool.filter(({ kind }) => kind === 'CHOOSE_TROPE')
+      .map((exercise) => ({ ...exercise, id: `${exercise.id}-match`, kind: 'MATCH_TROPES' }))
     : [];
-  const practice = [...prioritized, ...takeShuffled(
-    preferred.length ? preferred : practicePool,
-    Math.max(0, exerciseCount - introductions.length - prioritized.length),
-  )];
+  const candidates = [...practicePool, ...matching].map((exercise) => ({
+    ...exercise, difficulty: exerciseDifficulty[exercise.kind],
+  }));
+  const preferredFocus = shuffle(preferred.filter((exercise) => exercise.answer === (reviewTrope ?? focus[0])))[0];
+  const first = candidates.find(({ id }) => id === preferredFocus?.id);
+  const practice = pickPracticeRounds(candidates, exerciseCount - introductions.length, difficulty, first);
 
   return [...introductions, ...practice].map((exercise, index) => ({
     ...exercise,
-    kind: lesson.kind === 'practice' && part === 2 && index % 3 === 1 && exercise.kind === 'CHOOSE_TROPE'
-      ? 'MATCH_TROPES'
-      : exercise.kind,
     ...(exercise.kind === 'COMPLETE_SEQUENCE' ? { sequence: options } : {}),
     id: `${exercise.id}-lesson-${lessonId}-part-${part}-${index}`,
     lessonId,

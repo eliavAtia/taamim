@@ -99,6 +99,7 @@ model ReferenceRecording {
   // Pre-computed pitch contour points stored as JSON string in SQLite:
   // Array of { timestampMs: number, f0Hz: number, semitoneRel: number, confidence: number }
   pitchDataJson String @map("pitch_data_json")
+  sampleContext Json? @map("sample_context")
 
   isVerified Boolean  @default(true) @map("is_verified")
   createdAt  DateTime @default(now()) @map("created_at")
