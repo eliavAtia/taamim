@@ -27,7 +27,7 @@ def curves(results, baseline, directory):
         axes[1].step(recall, [v if v is not None else 1 for v in precision], where="pre", color=color,
                      label=f"{key} · AP {summary['averagePrecision']:.3f}")
         axes[1].scatter(summary["trueAcceptance"], summary["precision"], color=color, s=25)
-    axes[0].axvspan(0, .10, ymin=.95, ymax=1, color="#ADDE98", alpha=.65, label="Target region")
+    axes[0].fill_between([0, .10], .95, 1, color="#ADDE98", alpha=.65, label="Target region")
     axes[0].set(xlabel="False acceptance rate", ylabel="True acceptance rate", title="ROC")
     axes[1].set(xlabel="Recall", ylabel="Precision", title="Precision–recall")
     axes[1].axhline(.2, color="#999999", linewidth=.9, linestyle=":", label="Positive pair prevalence")

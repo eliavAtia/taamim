@@ -35,7 +35,7 @@ Run the serial `evaluate` command on an idle machine for a comparable latency me
 | D | Difference in signed finite changes over a fraction of the phrase, using the original path. |
 | E | Difference in the robust 5th–95th percentile pitch range. |
 | F | Difference in the count and aligned positions of prominent peaks and valleys. |
-| G | Penalty for large normalized progress lag and redundant path steps. The production FastDTW approximation radius and algorithm stay fixed. This is a path penalty rather than a global alignment constraint. |
+| G | Post-alignment penalty for large normalized progress lag and redundant path steps. It preserves the existing FastDTW path search and approximation radius. |
 | H | Coverage of pitched reference frames, including the least-supported quarter and frames matched using repetitive runs of the same sung frame. |
 | I | Combined selection from the training folds with a single reference. |
 | J | Same configuration as I with a single DBA reference for each trope. |
