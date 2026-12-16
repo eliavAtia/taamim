@@ -13,6 +13,7 @@ import {
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AudioService } from './audio.service';
+import { EvaluateAudioBodyDto } from './dto/evaluate-attempt.dto';
 
 interface UploadedAudioFile {
   buffer: Buffer;
@@ -35,7 +36,7 @@ export class AudioController {
   )
   async evaluateAttempt(
     @UploadedFile() audioFile: UploadedAudioFile | undefined,
-    @Body() body: { userId?: string; referenceRecordingId?: string },
+    @Body() body: EvaluateAudioBodyDto,
   ) {
     if (!audioFile) {
       throw new BadRequestException('חובה לצרף הקלטת קול');

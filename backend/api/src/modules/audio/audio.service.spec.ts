@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import { AudioController } from './audio.controller';
 import { AudioService } from './audio.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -242,6 +243,209 @@ describe('AudioService', () => {
       expect(result.isPassed).toBe(false);
       expect(result.xpEarned).toBe(5);
       expect(result.attemptId).toBe('attempt-guest');
+    });
+
+    it.each([
+      {
+        tier: 'excellent' as const,
+        accuracyScore: 91,
+        isPassed: true,
+        primaryIssue: null,
+        refinementHintHebrew: null,
+        rawIssue: null,
+      },
+      {
+        tier: 'good' as const,
+        accuracyScore: 73,
+        isPassed: true,
+        primaryIssue: 'alignment' as const,
+        refinementHintHebrew: 'הקפד להשלים את סיום הטעם בקצב יציב.',
+        rawIssue: 'alignment',
+      },
+      {
+        tier: 'retry' as const,
+        accuracyScore: 48,
+        isPassed: false,
+        primaryIssue: 'too_short' as const,
+        refinementHintHebrew: 'נסה לשיר את הטעם במלואו ובקול ברור קרוב יותר למיקרופון.',
+        rawIssue: 'insufficient_voice',
+      },
+    ])(
+      'maps feedbackTier=$tier, refinementHintHebrew, and additive diagnostics when returned by Python',
+      async ({ tier, accuracyScore, isPassed, primaryIssue, refinementHintHebrew, rawIssue }) => {
+        prisma.referenceRecording.findUnique.mockResolvedValue({
+          id: 'ref-1',
+          taamId: 'seed-taam-talsha',
+          tonicF0: 196,
+          pitchDataJson: JSON.stringify([{ timestampMs: 0, f0Hz: 196, semitoneRel: 0, isVoiced: true }]),
+        });
+        mockedAxios.post.mockResolvedValueOnce({
+          data: {
+            dtwDistance: 0.72,
+            accuracyScore,
+            rawDtwScore: 84.5,
+            pitchAccuracy: 88,
+            timingAccuracy: 92,
+            isPassed,
+            feedbackTier: tier,
+            primaryIssue: rawIssue,
+            refinementHintHebrew,
+            matchedVariantId: 'var-talsha-2',
+            matchedVariantIndex: 1,
+            penalties: { direction: 4.2, range: 1.5, warp: 12.0, rawWarp: 15.8 },
+            feedbackHebrew: 'משוב מפורט',
+          },
+        });
+        prisma.user.update.mockResolvedValue({ id: 'user-1' });
+        prisma.userPracticeAttempt.create.mockResolvedValue({ id: `attempt-${tier}` });
+
+        const result = await service.evaluateAttempt('user-1', 'ref-1', {
+          tonicF0Hz: 210,
+          durationMs: 1100,
+          points: [{ timestampMs: 0, f0Hz: 210, semitoneRel: 0, isVoiced: true }],
+        });
+
+        expect(result.feedbackTier).toBe(tier);
+        expect(result.primaryIssue).toBe(primaryIssue);
+        expect(result.refinementHintHebrew).toBe(refinementHintHebrew);
+        expect(result.matchedVariantId).toBe('var-talsha-2');
+        expect(result.matchedVariantIndex).toBe(1);
+        expect(result.rawDtwScore).toBe(84.5);
+        expect(result.penalties).toEqual({ direction: 4.2, range: 1.5, warp: 12.0, rawWarp: 15.8 });
+        expect(prisma.userPracticeAttempt.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              feedbackJson: expect.stringContaining(`"feedbackTier":"${tier}"`),
+            }),
+          }),
+        );
+      },
+    );
+
+    it('forwards multi-variant contours from pitchDataJson.variants and verified TAAM_VARIANT DB siblings', async () => {
+      prisma.referenceRecording.findUnique.mockResolvedValue({
+        id: 'ref-primary',
+        taamId: 'seed-taam-revia',
+        tonicF0: 196,
+        pitchDataJson: JSON.stringify({
+          variants: [
+            { id: 'v-inline-1', tonicF0Hz: 196, points: [{ timestampMs: 0, f0Hz: 196, semitoneRel: 0, isVoiced: true }] },
+          ],
+        }),
+      });
+      prisma.referenceRecording.findMany = jest.fn().mockResolvedValue([
+        {
+          id: 'ref-variant-db',
+          tonicF0: 205,
+          recordingType: 'TAAM_VARIANT',
+          pitchDataJson: JSON.stringify({
+            tonicF0Hz: 205,
+            points: [{ timestampMs: 0, f0Hz: 205, semitoneRel: 0.5, isVoiced: true }],
+          }),
+        },
+      ]);
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          dtwDistance: 0.31,
+          accuracyScore: 95,
+          rawDtwScore: 95,
+          pitchAccuracy: 97,
+          timingAccuracy: 100,
+          isPassed: true,
+          feedbackTier: 'excellent',
+          matchedVariantId: 'ref-variant-db',
+          matchedVariantIndex: 1,
+          feedbackHebrew: 'מצוין!',
+        },
+      });
+      prisma.user.update.mockResolvedValue({ id: 'user-1' });
+      prisma.userPracticeAttempt.create.mockResolvedValue({ id: 'attempt-mv' });
+
+      const result = await service.evaluateAttempt('user-1', 'ref-primary', {
+        tonicF0Hz: 210,
+        durationMs: 1200,
+        points: [{ timestampMs: 0, f0Hz: 210, semitoneRel: 0, isVoiced: true }],
+      });
+
+      expect(prisma.referenceRecording.findMany).toHaveBeenCalledWith({
+        where: {
+          taamId: 'seed-taam-revia',
+          isVerified: true,
+          recordingType: 'TAAM_VARIANT',
+          id: { not: 'ref-primary' },
+        },
+      });
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'http://audio-engine.test:8000/api/v1/score-attempt',
+        expect.objectContaining({
+          tropeId: 'seed-taam-revia',
+          referenceContours: [
+            { id: 'v-inline-1', tonicF0Hz: 196, points: [{ timestampMs: 0, f0Hz: 196, semitoneRel: 0, isVoiced: true }] },
+            { id: 'ref-variant-db', tonicF0Hz: 205, points: [{ timestampMs: 0, f0Hz: 205, semitoneRel: 0.5, isVoiced: true }] },
+          ],
+        }),
+      );
+      expect(result.matchedVariantId).toBe('ref-variant-db');
+      expect(result.matchedVariantIndex).toBe(1);
+    });
+
+    it('keeps backward compatibility when optional scoring metadata is omitted by legacy mocks', async () => {
+      prisma.referenceRecording.findUnique.mockResolvedValue({
+        id: 'ref-legacy',
+        tonicF0: 220,
+        pitchDataJson: [{ f0Hz: 220, semitoneRel: 0, isVoiced: true }],
+      });
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          dtwDistance: 0.5,
+          accuracyScore: 85,
+          pitchAccuracy: 87,
+          timingAccuracy: 95,
+          isPassed: true,
+          feedbackHebrew: 'יפה מאוד!',
+        },
+      });
+      prisma.user.update.mockResolvedValue({ id: 'user-1' });
+      prisma.userPracticeAttempt.create.mockResolvedValue({ id: 'attempt-legacy' });
+
+      const result = await service.evaluateAttempt('user-1', 'ref-legacy', {
+        tonicF0Hz: 220,
+        points: [],
+      });
+
+      expect('feedbackTier' in result).toBe(false);
+      expect('primaryIssue' in result).toBe(false);
+      expect('refinementHintHebrew' in result).toBe(false);
+      expect(result.accuracyScore).toBe(85);
+      expect(result.isPassed).toBe(true);
+    });
+  });
+
+  describe('AudioController delegation', () => {
+    it('throws BadRequestException when audioFile is missing and delegates valid uploads', async () => {
+      const controller = new AudioController(service);
+      await expect(
+        controller.evaluateAttempt(undefined, { userId: 'u1', referenceRecordingId: 'r1' }),
+      ).rejects.toThrow(BadRequestException);
+
+      const spy = jest.spyOn(service, 'evaluateRecording').mockResolvedValueOnce({
+        attemptId: 'att-1',
+        accuracyScore: 88,
+        pitchAccuracy: 90,
+        timingAccuracy: 95,
+        isPassed: true,
+        feedbackHebrew: 'מעולה',
+        xpEarned: 18,
+        userContour: { points: [], tonicF0Hz: 200, durationMs: 1000 },
+        feedbackTier: 'excellent',
+      });
+
+      const res = await controller.evaluateAttempt(validAudioFile, {
+        userId: 'u1',
+        referenceRecordingId: 'r1',
+      });
+      expect(spy).toHaveBeenCalledWith('u1', 'r1', validAudioFile);
+      expect(res.feedbackTier).toBe('excellent');
     });
   });
 

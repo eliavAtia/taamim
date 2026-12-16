@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מעבדת האודיו | טעמים</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/lab.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>טעמים <small>כלי פיתוח מקומי</small></span></div>
+    <span id="health" class="connection" role="status">טוען ספרייה</span>
+  </header>
+  <main>
+    <div class="heading"><h1>מעבדת האודיו</h1><p>השוואת ביצועים לפי גובה, יישור וניקוד</p></div>
+    <div class="workspace">
+      <aside class="control" aria-label="בחירת הקלטות">
+        <h2>הקלטות</h2>
+        <label>מאגר הקלטות<select id="dataset">
+          <option value="all">כל המאגרים</option>
+          <option value="independent">תיקוף עצמאי (150)</option>
+          <option value="independent:valid">תיקוף עצמאי · תקינים (115)</option>
+          <option value="independent:invalid">תיקוף עצמאי · שגיאות אנוש (35)</option>
+          <option value="owner-split">מאגר פיתוח מקורי</option>
+          <option value="local">הקלטות מקומיות (lab)</option>
+        </select></label>
+        <label>טעם<select id="trope"></select></label>
+        <label>ייחוס להשוואה<select id="reference"></select></label>
+        <label>ביצוע להשוואה<select id="attempt"></select></label>
+        <button id="run" class="primary" type="button">השווה הקלטות</button>
+        <div class="audio-stack">
+          <div><span class="dot attempt-dot"></span>הביצוע<audio id="attempt-audio" controls preload="metadata"></audio></div>
+          <div><span class="dot reference-dot"></span>אודיו לימודי לייחוס<audio id="reference-audio" controls preload="metadata"></audio><span id="audio-note" class="muted"></span></div>
+        </div>
+        <div class="case-tools">
+          <h2>מקרים לבדיקה</h2>
+          <label class="sr-only" for="case-type">סוג מקרה</label><select id="case-type"><option value="rejected">דחיות שגויות</option><option value="accepted">קבלות שגויות</option></select>
+          <label class="sr-only" for="case">מקרה מארכיון הניסוי</label><select id="case"></select>
+          <button id="open-case" type="button" class="secondary">פתח מקרה</button>
+        </div>
+      </aside>
+      <section class="analysis" aria-label="תוצאות השוואה">
+        <div class="analysis-bar"><h2>תצורת ניקוד</h2><div class="tabs" id="models" aria-label="תצורות ניקוד"></div></div>
+        <p id="message" role="status" class="message" hidden></p>
+        <section class="pitch-panel">
+          <div class="pitch-bar"><div><h2>קווי הגובה</h2><div class="legend"><span><i class="dot attempt-dot"></i>ביצוע</span><span><i class="dot reference-dot"></i>ייחוס</span><span id="alternative-legend" hidden><i class="dot guide-dot"></i>תבנית נוספת</span></div></div>
+            <div class="chart-controls"><label><input id="overlay" type="checkbox" checked> השווה תבניות</label><label class="sr-only" for="units">יחידות גובה</label><select id="units"><option value="semitoneRel">חצאי טונים</option><option value="f0Hz">תדר · Hz</option></select></div>
+          </div>
+          <canvas id="pitch" aria-label="קווי גובה של הביצוע ותבניות הייחוס" role="img"></canvas>
+        </section>
+        <div class="metrics" id="metrics" aria-label="מדדי הניקוד"></div>
+        <div class="lower-charts">
+          <section><h2>מסלול יישור DTW</h2><canvas id="alignment" role="img" aria-label="מיקום בביצוע מול מיקום בייחוס"></canvas><p class="muted">ציר אופקי של הייחוס וציר אנכי של הביצוע</p></section>
+          <section><h2>ביטחון pYIN בביצוע</h2><canvas id="confidence" role="img" aria-label="ביטחון חילוץ גובה לאורך ההקלטה"></canvas></section>
+        </div>
+        <div class="lower-data">
+          <section><h2>כיסוי מעברים מלודיים</h2><div id="coverage"></div></section>
+          <section><h2>ענישה לפי רכיב</h2><div id="penalties"></div></section>
+        </div>
+        <section class="score-section"><h2>השוואת תצורות</h2><div class="table-wrap"><table><thead><tr><th>תצורה</th><th>ייחוס</th><th>ציון בסיס</th><th>ציון סופי</th><th>סף</th><th>החלטה</th></tr></thead><tbody id="scores"></tbody></table></div></section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

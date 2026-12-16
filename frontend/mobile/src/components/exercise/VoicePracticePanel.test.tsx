@@ -6,7 +6,11 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from 'expo-audio';
-import { VoicePracticePanel } from './VoicePracticePanel';
+import {
+  VoicePracticePanel,
+  resolveCoachingHintHebrew,
+  resolveFeedbackTier,
+} from './VoicePracticePanel';
 import { API_ENDPOINTS } from '../../config/api';
 
 const mockPrepare = jest.fn().mockResolvedValue(undefined);
@@ -124,5 +128,105 @@ describe('VoicePracticePanel', () => {
       expect(getByText('נדרשת הרשאת מיקרופון כדי להקליט ולבדוק את הנגינה')).toBeTruthy();
       expect(mockRecord).not.toHaveBeenCalled();
     });
+  });
+
+  it('renders good tier sky-blue pass card with subtle refinementHintHebrew tip', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        attemptId: 'attempt-good',
+        accuracyScore: 72,
+        pitchAccuracy: 78,
+        timingAccuracy: 88,
+        isPassed: true,
+        feedbackTier: 'good',
+        primaryIssue: 'alignment',
+        refinementHintHebrew: 'הקפד להשלים את סיום הטעם בקצב יציב.',
+        feedbackHebrew: 'כל הכבוד, עברת בהצלחה!',
+        xpEarned: 14,
+      }),
+    });
+
+    const { getByLabelText, getByTestId, getByText } = await render(
+      <VoicePracticePanel userId="user-david" referenceRecordingId="taam-sound-maarich" />,
+    );
+
+    await fireEvent.press(getByLabelText('התחלת הקלטת הטעם'));
+    await waitFor(() => expect(mockRecord).toHaveBeenCalledTimes(1));
+    await fireEvent.press(getByLabelText('עצירת הקלטה ושליחה לבדיקה'));
+
+    await waitFor(() => {
+      expect(getByTestId('voice-result-tier').props.children).toBe('✓ עברת בהצלחה!');
+      expect(getByText('72%')).toBeTruthy();
+      expect(getByText('הקפד להשלים את סיום הטעם בקצב יציב.')).toBeTruthy();
+    });
+  });
+
+  it('renders supportive retry card with localized fallback hint when primaryIssue is direction', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        attemptId: 'attempt-retry',
+        accuracyScore: 51,
+        pitchAccuracy: 60,
+        timingAccuracy: 90,
+        isPassed: false,
+        feedbackTier: 'retry',
+        primaryIssue: 'direction',
+        feedbackHebrew: 'כיוון המנגינה הפוך מהטעם.',
+        xpEarned: 5,
+      }),
+    });
+
+    const { getByLabelText, getByTestId, getByText } = await render(
+      <VoicePracticePanel userId="user-david" referenceRecordingId="taam-sound-maarich" />,
+    );
+
+    await fireEvent.press(getByLabelText('התחלת הקלטת הטעם'));
+    await waitFor(() => expect(mockRecord).toHaveBeenCalledTimes(1));
+    await fireEvent.press(getByLabelText('עצירת הקלטה ושליחה לבדיקה'));
+
+    await waitFor(() => {
+      expect(getByTestId('voice-result-tier').props.children).toBe('💪 כמעט! ננסה שוב');
+      expect(getByText('51%')).toBeTruthy();
+      expect(getByText('התחל והמשך באותו כיוון עלייה וירידה כמו בחזן.')).toBeTruthy();
+    });
+  });
+
+  it('derives tier and fallback coaching hints safely when feedbackTier is undefined', () => {
+    expect(
+      resolveFeedbackTier({
+        attemptId: '1',
+        accuracyScore: 86,
+        pitchAccuracy: 88,
+        timingAccuracy: 90,
+        isPassed: true,
+        feedbackHebrew: 'יפה מאוד!',
+      }),
+    ).toBe('excellent');
+
+    const derivedGood = resolveFeedbackTier({
+      attemptId: '2',
+      accuracyScore: 70,
+      pitchAccuracy: 74,
+      timingAccuracy: 85,
+      isPassed: true,
+      feedbackHebrew: 'עברת!',
+    });
+    expect(derivedGood).toBe('good');
+
+    const retryHint = resolveCoachingHintHebrew(
+      {
+        attemptId: '3',
+        accuracyScore: 45,
+        pitchAccuracy: 50,
+        timingAccuracy: 70,
+        isPassed: false,
+        primaryIssue: 'too_short',
+        feedbackHebrew: 'קצר מדי',
+      },
+      'retry',
+    );
+    expect(retryHint).toContain('לשיר את הטעם במלואו');
   });
 });

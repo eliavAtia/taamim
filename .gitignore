@@ -57,6 +57,8 @@ wheels/
 *.m4a
 *.aac
 /backend/audio-engine/temp_audio/
+/backend/audio-engine/experiments/dba_dataset/
+/backend/audio-engine/experiments/dba_output/
 
 # Docker volumes
 postgres_data/

@@ -6,6 +6,13 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import FormData = require('form-data');
+import { AttemptEvaluationResponse } from '@taamim/shared-types';
+import {
+  buildScoringRequestPayload,
+  extractAdditiveScoreMetadata,
+  parsePitchData,
+  SiblingReferenceRecord,
+} from './dto/evaluate-attempt.dto';
 
 interface UploadedAudioFile {
   buffer: Buffer;
@@ -135,7 +142,11 @@ export class AudioService {
   /**
    * Authoritative scoring: Compares user recording against pre-computed Cantor pitch data using DTW
    */
-  async evaluateAttempt(userId: string, referenceRecordingId: string, userPitchData: any) {
+  async evaluateAttempt(
+    userId: string,
+    referenceRecordingId: string,
+    userPitchData: any,
+  ): Promise<AttemptEvaluationResponse> {
     const reference = await this.prisma.referenceRecording.findUnique({
       where: { id: referenceRecordingId },
       include: { taam: true, cantor: true },
@@ -147,16 +158,29 @@ export class AudioService {
 
     // Call Python FastAPI DSP engine
     try {
-      const referenceContour =
-        typeof reference.pitchDataJson === 'string'
-          ? JSON.parse(reference.pitchDataJson)
-          : reference.pitchDataJson;
+      const referenceContour = parsePitchData(reference.pitchDataJson);
+      let siblingVariants: SiblingReferenceRecord[] = [];
+      if (reference.taamId && typeof (this.prisma.referenceRecording as any)?.findMany === 'function') {
+        siblingVariants = await (this.prisma.referenceRecording as any).findMany({
+          where: {
+            taamId: reference.taamId,
+            isVerified: true,
+            recordingType: 'TAAM_VARIANT',
+            id: { not: reference.id },
+          },
+        });
+      }
 
-      const response = await axios.post(`${this.audioEngineUrl}/api/v1/score-attempt`, {
-        userContour: userPitchData,
+      const scoringPayload = buildScoringRequestPayload(
+        userPitchData,
         referenceContour,
-        referenceTonicF0: reference.tonicF0,
-      });
+        reference.id,
+        reference.tonicF0,
+        siblingVariants,
+        reference.taamId,
+      );
+
+      const response = await axios.post(`${this.audioEngineUrl}/api/v1/score-attempt`, scoringPayload);
 
       const {
         dtwDistance,
@@ -166,6 +190,7 @@ export class AudioService {
         isPassed,
         feedbackHebrew,
       } = response.data;
+      const additiveMetadata = extractAdditiveScoreMetadata(response.data);
 
       const xpEarned = isPassed ? Math.round(accuracyScore / 5) : 5;
 
@@ -193,7 +218,7 @@ export class AudioService {
           pitchAccuracy,
           timingAccuracy,
           isPassed,
-          feedbackJson: JSON.stringify({ feedbackHebrew }),
+          feedbackJson: JSON.stringify({ feedbackHebrew, ...additiveMetadata }),
           xpEarned,
         },
       });
@@ -211,6 +236,7 @@ export class AudioService {
           tonicF0Hz: userPitchData.tonicF0Hz || 0,
           durationMs: userPitchData.durationMs || 0,
         },
+        ...additiveMetadata,
       };
     } catch (error: any) {
       throw new BadRequestException(`שגיאה בתקשורת עם מנוע ה-DSP של האודיו: ${error.message}`);
