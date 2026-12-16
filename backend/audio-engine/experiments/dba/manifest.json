@@ -1,0 +1,22 @@
+{
+  "datasetVersion": "moroccan-cantillation-v1",
+  "labelStatus": "provisional",
+  "segmentationOverridesByGroup": {
+    "single_session_split_required": {"minimumGapSeconds": 0.65, "thresholdAdjustmentDb": 3.0}
+  },
+  "tropeIds": {
+    "shnei_gerishin": "seed-taam-shnei-gerishin",
+    "zakef_katon": "seed-taam-zaqef-qaton",
+    "talsha": "seed-taam-talsha",
+    "sof_pasuk": "seed-taam-sof-pasuk",
+    "revia": "seed-taam-revia"
+  },
+  "partitionCycles": {
+    "reference_candidates": ["train"],
+    "held_out_session": ["test"],
+    "single_session_split_required": ["train", "test"],
+    "train": ["train"],
+    "validation": ["validation"],
+    "test": ["test"]
+  }
+}
