@@ -17,6 +17,14 @@
     <div class="workspace">
       <aside class="control" aria-label="בחירת הקלטות">
         <h2>הקלטות</h2>
+        <label>מאגר הקלטות<select id="dataset">
+          <option value="all">כל המאגרים</option>
+          <option value="independent">תיקוף עצמאי (150)</option>
+          <option value="independent:valid">תיקוף עצמאי · תקינים (115)</option>
+          <option value="independent:invalid">תיקוף עצמאי · שגיאות אנוש (35)</option>
+          <option value="owner-split">מאגר פיתוח מקורי</option>
+          <option value="local">הקלטות מקומיות (lab)</option>
+        </select></label>
         <label>טעם<select id="trope"></select></label>
         <label>ייחוס להשוואה<select id="reference"></select></label>
         <label>ביצוע להשוואה<select id="attempt"></select></label>

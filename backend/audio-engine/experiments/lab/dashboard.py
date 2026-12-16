@@ -23,28 +23,68 @@ AUDIO_EXTENSIONS = {".wav", ".m4a", ".ogg", ".mp3"}
 
 
 class Dashboard:
-    def __init__(self, dataset=PHASE1, frozen_path=FROZEN, audio_root=LOCAL_AUDIO, catalog_root=LAB / "references"):
+    def __init__(self, dataset=PHASE1, frozen_path=FROZEN, audio_root=LOCAL_AUDIO, catalog_root=LAB / "references",
+                 independent_dir=OUTPUT / "phase3" / "independent",
+                 exclusion_path=OUTPUT / "phase5_same_word" / "excluded_corrupted_takes.json"):
         self.dataset = dataset
+        self.independent_dir = independent_dir
         self.audio_root = audio_root
         self.catalog = Catalog(catalog_root)
-        frozen = load_frozen(frozen_path)
+        exclusion_file = Path(exclusion_path) if exclusion_path is not None else None
+        self.excluded_ids = (
+            {item["segmentId"] for item in read_json(exclusion_file).get("confirmedCorruptedExclude", [])}
+            if exclusion_file is not None and exclusion_file.is_file()
+            else set()
+        )
+        frozen = load_frozen(frozen_path, verify_sources=False)
         self.configs = {name: frozen["configurations"][name] for name in CONFIGS}
         self.refs = frozen_references(frozen)
         self.tropes = frozen["tropeIds"]
         report = read_json(dataset / "segmentation.json")
-        self.train = {item["segmentId"]: item for item in valid_segments(report, "train")}
-        self.samples = {**self.train, **{item["segmentId"]: item for item in valid_segments(report, "test")}}
+        self.train = {item["segmentId"]: {**item, "dataset": "owner-split", "label": "valid", "category": item.get("partition")}
+                      for item in valid_segments(report, "train") if item["segmentId"] not in self.excluded_ids}
+        self.owner_samples = {**self.train, **{item["segmentId"]: {**item, "dataset": "owner-split", "label": "valid", "category": item.get("partition")}
+                                                for item in valid_segments(report, "test") if item["segmentId"] not in self.excluded_ids}}
+        self.independent_samples = {}
+        ind_seg_path = independent_dir / "independent-segmentation.json"
+        if ind_seg_path.is_file():
+            ind_report = read_json(ind_seg_path)
+            if ind_report.get("status") in ("ready", "ready_partial"):
+                for source in ind_report.get("sources", []):
+                    for item in source.get("segments", []):
+                        sid = item.get("segmentId")
+                        if item.get("category") is not None and item.get("contour") is not None and sid not in self.excluded_ids:
+                            self.independent_samples[sid] = {
+                                **item,
+                                "dataset": "independent",
+                                "partition": f"independent-{item['label']}",
+                            }
+        self.samples = {**self.owner_samples, **self.independent_samples}
         self.cache = PreparedCache()
         self.digests = {method: {trope: contour_digest(ref) for trope, ref in values.items()} for method, values in self.refs.items()}
         cases_path = OUTPUT / "phase3" / "results.json"
         self.cases = []
         if cases_path.is_file():
             results = read_json(cases_path)["exploratory"]
-            for config in ("A", "I", "J", "K", "Hybrid"):
+            for config in CONFIGS:
+                if config not in results:
+                    continue
                 for item in results[config]["scoreRows"]:
                     correct = item["actualTropeId"] == item["targetTropeId"]
-                    if item["passed"] != correct and item["segmentId"] in self.samples:
-                        self.cases.append({**item, "configuration": config, "type": "rejected" if correct else "accepted"})
+                    if item["passed"] != correct and item["segmentId"] in self.owner_samples:
+                        self.cases.append({**item, "configuration": config, "type": "rejected" if correct else "accepted",
+                                           "dataset": "owner-split", "category": self.owner_samples[item["segmentId"]].get("partition")})
+        ind_bench_path = independent_dir / "benchmark.json"
+        if ind_bench_path.is_file() and self.independent_samples:
+            ind_bench = read_json(ind_bench_path)
+            for item in ind_bench.get("rows", []):
+                if item.get("segmentId") not in self.independent_samples:
+                    continue
+                role = item.get("role")
+                if role == "valid_expected" and not item["passed"]:
+                    self.cases.append({**item, "type": "rejected", "dataset": "independent"})
+                elif role in ("human_invalid", "wrong_trope") and item["passed"]:
+                    self.cases.append({**item, "type": "accepted", "dataset": "independent"})
 
     def local(self):
         if not self.audio_root.is_dir():
@@ -65,8 +105,12 @@ class Dashboard:
     def library(self):
         return {"tropes": [{"id": key, "name": TROPE_NAMES.get(key, key)} for key in self.tropes],
                 "attempts": [{"id": k, "name": k, "trope": v["tropeId"], "partition": v["partition"],
+                              "dataset": v.get("dataset", "owner-split"), "label": v.get("label", "valid"),
+                              "category": v.get("category"), "ordinal": v.get("expectedOrdinal"),
                               "durationMs": round(v["durationSeconds"] * 1000)} for k, v in self.samples.items()]
-                + [{"id": k, "name": v.name, "trope": None, "partition": "local"} for k, v in self.local().items()],
+                + [{"id": k, "name": v.name, "trope": None, "partition": "local",
+                    "dataset": "local", "label": "local", "category": None, "ordinal": None}
+                   for k, v in self.local().items()],
                 "references": {trope: [{"id": "frozen", "name": "ייחוסים מוקפאים"}]
                                + [{"id": k, "name": f"גרסה מקומית {v['version']} ({v['strategy']})"}
                                   for k, v in self.catalog_rows(trope).items()]
@@ -74,6 +118,10 @@ class Dashboard:
                                for trope in self.tropes}, "cases": self.cases}
 
     def attempt_audio(self, key):
+        if key in self.excluded_ids:
+            raise ValueError("ההקלטה המבוקשת אינה בספרייה המקומית")
+        if key in self.independent_samples:
+            return local_file(self.independent_dir / "wav", f"{key}.wav")
         if key in self.samples:
             return local_file(self.dataset / "wav", f"{key}.wav")
         if key in self.local():

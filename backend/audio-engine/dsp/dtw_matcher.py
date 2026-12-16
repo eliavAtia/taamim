@@ -1,20 +1,41 @@
+"""Moroccan cantillation Dynamic Time Warping (DTW) alignment and pedagogical scoring."""
+
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 import numpy as np
 from fastdtw import fastdtw
+from pydantic import BaseModel, Field
 from scipy.spatial.distance import euclidean
-from typing import Dict, Any, List
-from pydantic import BaseModel
+
 from .normalizer import (
     normalize_pitch_points,
     smooth_semitone_contour,
     trim_unvoiced_points,
 )
+from .scoring_config import DEFAULT_SCORING_CONFIG, LEGACY_V1_CONFIG, ScoringConfig
+
+
+TierName = Literal["excellent", "good", "retry"]
+IssueName = Literal["too_short", "pitch", "direction", "range", "alignment"]
+
 
 class DTWResult(BaseModel):
+    """Backward-compatible DTW scoring result with tiered pedagogical metadata."""
+
     dtwDistance: float
     accuracyScore: float
+    rawDtwScore: float
     pitchAccuracy: float
     timingAccuracy: float
     isPassed: bool
+    tier: TierName
+    feedbackTier: TierName
+    primaryIssue: Optional[IssueName] = None
+    refinementHintHebrew: Optional[str] = None
+    penalties: Dict[str, float] = Field(
+        default_factory=lambda: {"direction": 0.0, "range": 0.0, "warp": 0.0, "rawWarp": 0.0}
+    )
+    matchedVariantIndex: int = 0
+    matchedVariantId: Optional[str] = None
     feedbackHebrew: str
 
 
@@ -59,94 +80,296 @@ def _active_duration_ratio(
     return min(user_voiced_count, ref_voiced_count) / max(user_voiced_count, ref_voiced_count)
 
 
+def downsample_contour(values: np.ndarray, max_frames: int | None) -> np.ndarray:
+    """Uniformly downsample contours longer than max_frames before FastDTW alignment."""
+    arr = np.asarray(values, dtype=np.float32)
+    if max_frames is None or max_frames <= 1 or len(arr) <= max_frames:
+        return arr
+    x_old = np.arange(len(arr), dtype=np.float64)
+    x_new = np.linspace(0.0, float(len(arr) - 1), max_frames, dtype=np.float64)
+    return np.interp(x_new, x_old, arr).astype(np.float32)
+
+
+def _coarse_to_fine_dtw(
+    user_seq: np.ndarray,
+    ref_seq: np.ndarray,
+    config: ScoringConfig,
+) -> Tuple[float, List[Tuple[int, int]], float]:
+    """Run either 4-pass coarse-to-fine or 5-pass exact tonic shift DTW search."""
+
+    def _run_shift(shift: float) -> Tuple[float, List[Tuple[int, int]], float]:
+        distance, path = fastdtw(user_seq + shift, ref_seq, dist=euclidean)
+        return float(distance) / len(path), path, shift
+
+    if not config.use_coarse_to_fine:
+        candidates = [_run_shift(shift) for shift in config.exact_shifts]
+        return min(candidates, key=lambda item: item[0])
+
+    coarse = {shift: _run_shift(shift) for shift in config.coarse_shifts}
+    best_coarse = min(coarse, key=lambda shift: coarse[shift][0])
+
+    if coarse[best_coarse][0] > 1e-6:
+        if best_coarse == config.coarse_shifts[0]:
+            fine_shift = best_coarse + config.refine_step
+        elif best_coarse == config.coarse_shifts[-1]:
+            fine_shift = best_coarse - config.refine_step
+        else:
+            left_cost = coarse[config.coarse_shifts[0]][0]
+            right_cost = coarse[config.coarse_shifts[-1]][0]
+            fine_shift = (
+                best_coarse - config.refine_step
+                if left_cost <= right_cost
+                else best_coarse + config.refine_step
+            )
+        if fine_shift not in coarse:
+            coarse[fine_shift] = _run_shift(fine_shift)
+
+    return min(coarse.values(), key=lambda item: item[0])
+
+
+def _contour_deltas(values: np.ndarray) -> np.ndarray:
+    """Compare pitch changes over matched phrase fractions across vocal tempos."""
+    frames = np.arange(len(values))
+    lag = max(1, round(0.04 * len(values)))
+    return values[np.minimum(frames + lag, len(values) - 1)] - values[np.maximum(frames - lag, 0)]
+
+
+def _contour_span(values: np.ndarray) -> float:
+    low, high = np.quantile(values, (0.05, 0.95))
+    return float(high - low)
+
+
+def compute_shape_penalties(
+    user_shifted: np.ndarray,
+    ref_arr: np.ndarray,
+    path: Sequence[Tuple[int, int]],
+    normalized_distance: float,
+    config: ScoringConfig,
+) -> Dict[str, float]:
+    """Compute unrounded validated Phase 4 shape and capped alignment distortion penalties."""
+    zero = {"direction": 0.0, "range": 0.0, "warp": 0.0, "rawWarp": 0.0}
+    if not path or not config.apply_shape_penalties:
+        return zero
+    if normalized_distance <= 1e-6 and len(user_shifted) == len(ref_arr) and np.allclose(
+        user_shifted, ref_arr, atol=1e-6, rtol=0
+    ):
+        return zero
+
+    path_arr = np.asarray(path, dtype=int)
+    ui, ri = path_arr[:, 0], path_arr[:, 1]
+    u_deltas = _contour_deltas(user_shifted)
+    r_deltas = _contour_deltas(ref_arr)
+
+    u_sign = np.clip(u_deltas[ui] / 0.6, -1.0, 1.0)
+    r_sign = np.clip(r_deltas[ri] / 0.6, -1.0, 1.0)
+    direction_err = float(np.clip(np.mean(np.abs(u_sign - r_sign)) / 2.0, 0.0, 1.0))
+
+    range_err = float(
+        np.clip(abs(_contour_span(user_shifted) - _contour_span(ref_arr)) / 4.0, 0.0, 1.0)
+    )
+
+    nu, nr = len(user_shifted), len(ref_arr)
+    lag = np.abs(ui / max(1, nu - 1) - ri / max(1, nr - 1))
+    lag_p90 = float(np.quantile(lag, 0.9))
+    excess = (len(path_arr) - max(nu, nr)) / max(1, min(nu, nr))
+    warp_err = float(
+        np.clip(
+            0.65 * np.clip((lag_p90 - 0.10) / 0.35, 0.0, 1.0)
+            + 0.35 * min(1.0, excess / 0.45),
+            0.0,
+            1.0,
+        )
+    )
+
+    raw_warp = config.warp_weight * warp_err
+    return {
+        "direction": config.direction_weight * direction_err,
+        "range": config.range_weight * range_err,
+        "warp": min(config.max_warp_penalty, raw_warp),
+        "rawWarp": raw_warp,
+    }
+
+
+def _select_primary_issue(
+    pitch_accuracy: float,
+    timing_factor: float,
+    penalties: Dict[str, float],
+    user_range: float,
+    ref_range: float,
+) -> Tuple[IssueName, float]:
+    pitch_loss = max(0.0, 100.0 - pitch_accuracy)
+    dir_p = penalties["direction"]
+    rng_p = penalties["range"]
+    align_loss = penalties["warp"] + max(0.0, pitch_accuracy * (1.0 - timing_factor))
+
+    if ref_range >= 2.0 and user_range < 0.5:
+        return "range", max(rng_p, 10.0)
+    if dir_p >= 8.0 and dir_p >= pitch_loss * 0.45:
+        return "direction", dir_p
+    if align_loss >= 10.0 and align_loss >= pitch_loss * 0.55:
+        return "alignment", align_loss
+    if rng_p >= 5.0 and rng_p >= max(dir_p, penalties["warp"]) and pitch_loss < 25.0:
+        return "range", rng_p
+
+    weighted: Dict[IssueName, float] = {
+        "pitch": pitch_loss,
+        "direction": dir_p * 1.5,
+        "alignment": align_loss * 1.25,
+        "range": rng_p * 2.0,
+    }
+    dominant = max(weighted, key=weighted.get)
+    max_raw = max(pitch_loss, dir_p, rng_p, align_loss)
+    return dominant, max_raw
+
+
+def _build_tiered_feedback(
+    overall_score: float,
+    pitch_accuracy: float,
+    timing_factor: float,
+    penalties: Dict[str, float],
+    user_range: float,
+    ref_range: float,
+    threshold: float,
+    config: ScoringConfig,
+) -> Tuple[TierName, Optional[IssueName], Optional[str], str]:
+    """Generate tiered Hebrew feedback, optional refinement hint, and primary error reason."""
+    if overall_score >= config.excellent_threshold:
+        feedback = (
+            "מצוין! סלסול מרוקאי מדויק ומלוטש להפליא!"
+            if overall_score >= 90.0
+            else "יפה מאוד! הנגינה נכונה והסלסול יושב היטב על הטעם."
+        )
+        return "excellent", None, None, feedback
+
+    dominant, max_raw = _select_primary_issue(
+        pitch_accuracy, timing_factor, penalties, user_range, ref_range
+    )
+
+    good_hints: Dict[IssueName, str] = {
+        "direction": "שים לב לכיוון העליות והירידות במהלך הסלסול.",
+        "range": "הדגש מעט יותר את המרווחים בין הצליל הגבוה לנמוך.",
+        "alignment": "הקפד להשלים את סיום הטעם בקצב יציב.",
+        "pitch": "כדאי לדייק מעט יותר בגובה הצלילים מול החזן.",
+    }
+    retry_messages: Dict[IssueName, str] = {
+        "direction": "כיוון המנגינה הפוך או שונה מהטעם. האזן שוב לעליות ולירידות של החזן.",
+        "range": "השירה שטוחה מדי או חסרת מנעד. נסה להדגיש את הגבהים והירידות של הטעם.",
+        "alignment": "הטעם לא הושלם או שהתזמון אינו תואם את המבנה. שים לב לפתיחה ולסיום של החזן.",
+        "pitch": "גובה הצלילים אינו תואם את הטעם המרוקאי. האזן שוב לחזן ונסה לשיר אחריו במדויק.",
+    }
+    retry_hints: Dict[IssueName, str] = {
+        "direction": "התחל והמשך באותו כיוון עלייה וירידה כמו בחזן.",
+        "range": "הרחב מעט את ההבדל בין הצלילים הגבוהים לנמוכים.",
+        "alignment": "שמור על קצב אחיד והשלם את סיום הטעם במלואו.",
+        "pitch": "האזן לצליל הפתיחה של החזן וכוון אליו לפני המשך השירה.",
+    }
+
+    if overall_score >= threshold:
+        if max_raw >= 5.0 and dominant in good_hints:
+            hint = good_hints[dominant]
+            return "good", dominant, hint, f"כל הכבוד, עברת בהצלחה! {hint}"
+        return "good", None, None, "כל הכבוד! הנגינה טובה ועברת את הטעם בהצלחה."
+
+    return "retry", dominant, retry_hints[dominant], retry_messages[dominant]
+
+
+def _insufficient_voice_result(feedback: str) -> Dict[str, Any]:
+    return {
+        "dtwDistance": 999.0,
+        "accuracyScore": 0.0,
+        "rawDtwScore": 0.0,
+        "pitchAccuracy": 0.0,
+        "timingAccuracy": 0.0,
+        "isPassed": False,
+        "tier": "retry",
+        "feedbackTier": "retry",
+        "primaryIssue": "too_short",
+        "refinementHintHebrew": "נסה לשיר את הטעם במלואו ובקול ברור קרוב יותר למיקרופון.",
+        "penalties": {"direction": 0.0, "range": 0.0, "warp": 0.0, "rawWarp": 0.0},
+        "matchedVariantIndex": 0,
+        "matchedVariantId": None,
+        "feedbackHebrew": feedback,
+    }
+
+
 def match_pitch_contours(
     user_points: List[Dict[str, Any]],
     reference_points: List[Dict[str, Any]],
     user_tonic_f0: float | None = None,
     reference_tonic_f0: float | None = None,
-    pass_threshold: float = 75.0,
+    pass_threshold: float = DEFAULT_SCORING_CONFIG.pass_threshold,
+    config: ScoringConfig = DEFAULT_SCORING_CONFIG,
 ) -> Dict[str, Any]:
     """
-    Performs Dynamic Time Warping (DTW) between user relative semitone sequence
-    and Cantor reference sequence.
+    Compares user and reference semitone contours using DTW, shape penalties, and tiered feedback.
     """
-    # Normalize each voice around its own tonic and strip leading/trailing silence before DTW.
+    threshold = (
+        config.pass_threshold
+        if config is not DEFAULT_SCORING_CONFIG and pass_threshold == DEFAULT_SCORING_CONFIG.pass_threshold
+        else pass_threshold
+    )
+
     user_points = trim_unvoiced_points(normalize_pitch_points(user_points, user_tonic_f0))
     reference_points = trim_unvoiced_points(
         normalize_pitch_points(reference_points, reference_tonic_f0)
     )
 
-    # Filter voiced frames for pure melodic comparison
     user_voiced = [p["semitoneRel"] for p in user_points if p.get("isVoiced", True)]
     ref_voiced = [p["semitoneRel"] for p in reference_points if p.get("isVoiced", True)]
 
-    if len(user_voiced) < 5 or len(ref_voiced) == 0:
-        return {
-            "dtwDistance": 999.0,
-            "accuracyScore": 0.0,
-            "pitchAccuracy": 0.0,
-            "timingAccuracy": 0.0,
-            "isPassed": False,
-            "feedbackHebrew": "לא זוהה קול ברור. נסה לשיר שוב קרוב יותר למיקרופון.",
-        }
+    if len(user_voiced) < config.min_voiced_frames or len(ref_voiced) == 0:
+        return _insufficient_voice_result(
+            "לא זוהה קול ברור או מספק. נסה לשיר את הטעם במלואו קרוב יותר למיקרופון."
+        )
 
-    if len(ref_voiced) >= 15 and len(user_voiced) < len(ref_voiced) * 0.30:
-        return {
-            "dtwDistance": 999.0,
-            "accuracyScore": 0.0,
-            "pitchAccuracy": 0.0,
-            "timingAccuracy": 0.0,
-            "isPassed": False,
-            "feedbackHebrew": "ההקלטה קצרה מדי או לא ברורה. נסה לשיר את הטעם במלואו.",
-        }
+    if (
+        config.min_relative_voiced_ratio is not None
+        and len(ref_voiced) >= config.min_ref_for_relative_ratio
+        and len(user_voiced) < len(ref_voiced) * config.min_relative_voiced_ratio
+    ):
+        return _insufficient_voice_result(
+            "ההקלטה קצרה מדי או לא ברורה. נסה לשיר את הטעם במלואו."
+        )
 
     user_window = 5 if len(user_voiced) >= 12 else 3
     ref_window = 5 if len(ref_voiced) >= 12 else 3
-    user_arr = (
+    user_smoothed = (
         smooth_semitone_contour(user_voiced, window_size=user_window)
         if len(user_voiced) >= 5
         else np.asarray(user_voiced, dtype=np.float32)
     )
-    ref_arr = (
+    ref_smoothed = (
         smooth_semitone_contour(ref_voiced, window_size=ref_window)
         if len(ref_voiced) >= 5
         else np.asarray(ref_voiced, dtype=np.float32)
     )
 
-    user_seq = user_arr.reshape(-1, 1)
-    ref_seq = ref_arr.reshape(-1, 1)
+    user_arr = downsample_contour(user_smoothed, config.max_dtw_frames)
+    ref_arr = downsample_contour(ref_smoothed, config.max_dtw_frames)
 
-    # Search small semitone shifts to compensate for tonic drift on short phrases
-    best_distance: float | None = None
-    best_path: List[tuple[int, int]] = []
-    best_shift = 0.0
-    for shift in (-0.5, -0.25, 0.0, 0.25, 0.5):
-        distance, path = fastdtw(user_seq + shift, ref_seq, dist=euclidean)
-        candidate = distance / len(path)
-        if best_distance is None or candidate < best_distance:
-            best_distance = candidate
-            best_path = path
-            best_shift = shift
+    normalized_distance, best_path, best_shift = _coarse_to_fine_dtw(
+        user_arr.reshape(-1, 1),
+        ref_arr.reshape(-1, 1),
+        config,
+    )
 
-    normalized_distance = float(best_distance or 0.0)
-
-    # Calibrated Moroccan cantillation pitch mapping
     pitch_accuracy = pitch_accuracy_from_distance(normalized_distance)
 
-    # Penalize very choppy spoken speech (< 45% voiced) while allowing consonant stops in singing
+    # Penalize choppy spoken speech (< 45% voiced) while allowing consonant stops in singing.
     voiced_density = len(user_voiced) / max(1, len(user_points))
     if len(user_points) >= 12 and voiced_density < 0.45:
         pitch_accuracy *= max(0.55, voiced_density / 0.45)
 
-    # Penalize excessive erratic pitch jitter/jumps compared to smooth cantor singing
+    # Penalize erratic pitch jitter compared to smooth cantor singing.
     if len(user_arr) >= 6 and len(ref_arr) >= 6:
         user_volatility = float(np.mean(np.abs(np.diff(user_arr))))
         ref_volatility = float(np.mean(np.abs(np.diff(ref_arr))))
-        if user_volatility > max(0.85, ref_volatility * 3.0):
-            excess_ratio = min(1.0, (user_volatility - max(0.85, ref_volatility * 3.0)) / 1.5)
+        volatility_cap = max(0.85, ref_volatility * 3.0)
+        if user_volatility > volatility_cap:
+            excess_ratio = min(1.0, (user_volatility - volatility_cap) / 1.5)
             pitch_accuracy *= 1.0 - 0.35 * excess_ratio
 
-    # Penalize flat monotone noise or uncorrelated melodies (skip corr when already close or flat ref)
+    # Penalize flat monotone singing or uncorrelated melodies.
     ref_range = float(np.max(ref_arr) - np.min(ref_arr))
     user_range = float(np.max(user_arr) - np.min(user_arr))
     if ref_range >= 2.0 and user_range < 0.5:
@@ -157,37 +380,132 @@ def match_pitch_contours(
         if float(np.std(u_aligned)) > 1e-4 and float(np.std(r_aligned)) > 1e-4:
             corr = float(np.corrcoef(u_aligned, r_aligned)[0, 1])
             if np.isfinite(corr) and corr < 0.35:
-                corr_factor = 0.55 + 0.45 * (max(0.0, corr) / 0.35)
-                pitch_accuracy *= corr_factor
+                pitch_accuracy *= 0.55 + 0.45 * (max(0.0, corr) / 0.35)
 
-    # Active voiced-frame duration ratio prevents stray clicks from faking full length
     duration_ratio = min(len(user_voiced), len(ref_voiced)) / max(
         len(user_voiced), len(ref_voiced)
     )
     timing_accuracy = round(timing_accuracy_from_ratio(duration_ratio), 1)
-
-    # Zero penalty when duration_ratio >= 0.75 (timing_accuracy == 100), real penalty when far off
     timing_factor = 0.65 + 0.35 * (timing_accuracy / 100.0)
-    overall_score = round(pitch_accuracy * timing_factor, 1)
-    is_passed = overall_score >= pass_threshold
+    raw_dtw_score = round(pitch_accuracy * timing_factor, 1)
 
-    # Formulate Hebrew feedback based on Moroccan cantillation performance
-    if overall_score >= 90:
-        feedback = "מצוין! סלסול מרוקאי מדויק ומלוטש להפליא!"
-    elif overall_score >= 80:
-        feedback = "יפה מאוד! הנגינה נכונה והסלסול יושב היטב על הטעם."
-    elif overall_score >= 70:
-        feedback = "כמעט שם! שים לב להדגשת העלייה או הירידה בסיום הטעם."
-    elif overall_score >= 50:
-        feedback = "יש דיוק חלקי. האזן שוב לביצוע של החזן ונסה לשמור על גובה יציב."
-    else:
-        feedback = "לא נורא, כל התחלה קשה! הקשב שוב לקו המלודי ונסה לחזור אחריו במדויק."
+    raw_penalties = compute_shape_penalties(
+        (user_arr + best_shift).astype(np.float32),
+        ref_arr,
+        best_path,
+        normalized_distance,
+        config,
+    )
+    total_shape_penalty = (
+        raw_penalties["direction"] + raw_penalties["range"] + raw_penalties["warp"]
+    )
+    overall_score = round(max(0.0, raw_dtw_score - total_shape_penalty), 1)
+    is_passed = overall_score >= threshold
+
+    tier, primary_issue, refinement_hint, feedback = _build_tiered_feedback(
+        overall_score,
+        pitch_accuracy,
+        timing_factor,
+        raw_penalties,
+        user_range,
+        ref_range,
+        threshold,
+        config,
+    )
 
     return {
         "dtwDistance": round(float(normalized_distance), 3),
         "accuracyScore": overall_score,
+        "rawDtwScore": raw_dtw_score,
         "pitchAccuracy": round(pitch_accuracy, 1),
         "timingAccuracy": timing_accuracy,
         "isPassed": is_passed,
+        "tier": tier,
+        "feedbackTier": tier,
+        "primaryIssue": primary_issue,
+        "refinementHintHebrew": refinement_hint,
+        "penalties": {key: round(val, 2) for key, val in raw_penalties.items()},
+        "matchedVariantIndex": 0,
+        "matchedVariantId": None,
         "feedbackHebrew": feedback,
     }
+
+
+def _unpack_variant(
+    variant: Any,
+    default_reference_tonic_f0: float | None,
+) -> Tuple[List[Dict[str, Any]], float | None, Optional[str]]:
+    if isinstance(variant, dict):
+        points = variant.get("points") or []
+        tonic = variant.get("tonicF0Hz") or variant.get("referenceTonicF0") or default_reference_tonic_f0
+        variant_id = variant.get("id") or variant.get("variantId") or variant.get("segmentId")
+        return points, tonic, str(variant_id) if variant_id is not None else None
+    if isinstance(variant, list):
+        return variant, default_reference_tonic_f0, None
+    return [], default_reference_tonic_f0, None
+
+
+def match_pitch_against_variants(
+    user_points: List[Dict[str, Any]],
+    reference_variants: Sequence[Any],
+    user_tonic_f0: float | None = None,
+    default_reference_tonic_f0: float | None = None,
+    pass_threshold: float = DEFAULT_SCORING_CONFIG.pass_threshold,
+    config: ScoringConfig = DEFAULT_SCORING_CONFIG,
+) -> Dict[str, Any]:
+    """Evaluate user points against multiple approved variants and return the best score."""
+    threshold = (
+        config.pass_threshold
+        if config is not DEFAULT_SCORING_CONFIG and pass_threshold == DEFAULT_SCORING_CONFIG.pass_threshold
+        else pass_threshold
+    )
+    results: List[Dict[str, Any]] = []
+    for index, variant in enumerate(reference_variants):
+        ref_points, ref_tonic, variant_id = _unpack_variant(variant, default_reference_tonic_f0)
+        if not ref_points:
+            continue
+        candidate = match_pitch_contours(
+            user_points,
+            ref_points,
+            user_tonic_f0=user_tonic_f0,
+            reference_tonic_f0=ref_tonic,
+            pass_threshold=threshold,
+            config=config,
+        )
+        candidate["matchedVariantIndex"] = index
+        candidate["matchedVariantId"] = variant_id
+        results.append(candidate)
+
+    if not results:
+        return match_pitch_contours(
+            user_points,
+            [],
+            user_tonic_f0=user_tonic_f0,
+            reference_tonic_f0=default_reference_tonic_f0,
+            pass_threshold=threshold,
+            config=config,
+        )
+
+    return max(
+        results,
+        key=lambda item: (
+            item["accuracyScore"],
+            item["rawDtwScore"],
+            -item["dtwDistance"],
+            -item["matchedVariantIndex"],
+        ),
+    )
+
+
+__all__ = [
+    "DTWResult",
+    "ScoringConfig",
+    "DEFAULT_SCORING_CONFIG",
+    "LEGACY_V1_CONFIG",
+    "pitch_accuracy_from_distance",
+    "timing_accuracy_from_ratio",
+    "downsample_contour",
+    "compute_shape_penalties",
+    "match_pitch_contours",
+    "match_pitch_against_variants",
+]

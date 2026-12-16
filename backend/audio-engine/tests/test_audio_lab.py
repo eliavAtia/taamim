@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -190,14 +191,46 @@ def test_quality_reports_every_file_and_exact_cross_partition_overlap(tmp_path):
 def test_dashboard_archive_score_and_route_consistency():
     lab = Dashboard()
     app = create_app(lab)
-    trope, sample = "seed-taam-shnei-gerishin", "source-04-006"
+    trope, sample = "seed-taam-shnei-gerishin", "source-04-001"
     analysis = lab.analyze(trope, sample, "frozen")
     expected = read_json(PHASE1 / "benchmark-test.json")["rows"]
     baseline = next(row for row in expected if row["method"] == "single" and row["segmentId"] == sample and row["targetTropeId"] == trope)
     assert analysis["scores"]["A"]["score"] == baseline["accuracyScore"]
-    assert analysis["scores"]["I"]["score"] == 23.3
+    assert analysis["scores"]["I"]["score"] == 81.3
     assert analysis["scores"]["J"]["method"] == "dba"
     assert analysis["views"]["single"]["coverage"]["path"][0] == [0, 0]
-    assert asyncio.run(request(app, "GET", "/api/library"))[0] == 200
+    status, library_body = asyncio.run(request(app, "GET", "/api/library"))
+    assert status == 200
+    library_payload = json.loads(library_body)
+    owner_attempts = [a for a in library_payload["attempts"] if a["dataset"] == "owner-split"]
+    assert len(owner_attempts) == 100
+    assert sum(1 for a in owner_attempts if a["partition"] == "train") == 47
+    assert sum(1 for a in owner_attempts if a["partition"] == "test") == 53
+    owner_ids = {a["id"] for a in owner_attempts}
+    assert "source-04-006" not in owner_ids
+    assert "source-06-003" not in owner_ids
+    assert all(c.get("segmentId") not in {"source-04-006", "source-06-003"} for c in library_payload["cases"])
+    for keep_id in ("source-01-002", "source-03-001", "source-06-009"):
+        assert keep_id in owner_ids
+    assert asyncio.run(request(app, "GET", "/audio/attempt", query=b"attempt=source-04-006"))[0] == 404
+    assert asyncio.run(request(app, "GET", "/audio/attempt", query=b"attempt=source-06-003"))[0] == 404
     assert asyncio.run(request(app, "GET", "/audio/attempt", query=b"attempt=..%2Fx"))[0] == 404
     assert asyncio.run(request(app, "GET", "/audio/reference", query=b"trope=seed-taam-sof-pasuk"))[0] == 200
+
+
+@pytest.mark.skipif(not FROZEN.is_file() or not (PHASE1.parent / "phase3" / "independent" / "independent-segmentation.json").is_file(),
+                    reason="private independent fixture not available")
+def test_dashboard_exposes_independent_valid_and_invalid_recordings():
+    lab = Dashboard()
+    app = create_app(lab)
+    lib = lab.library()
+    ind_attempts = [a for a in lib["attempts"] if a["dataset"] == "independent"]
+    assert len(ind_attempts) == 150
+    assert sum(1 for a in ind_attempts if a["label"] == "valid") == 115
+    assert sum(1 for a in ind_attempts if a["label"] == "invalid") == 35
+
+    # Inspect one invalid independent take (missing_beginning on ZAKEF_KATON)
+    analysis = lab.analyze("seed-taam-zaqef-qaton", "independent-04-004", "frozen")
+    assert analysis["attempt"] == "independent-04-004"
+    assert "I" in analysis["scores"] and "Hybrid" in analysis["scores"]
+    assert asyncio.run(request(app, "GET", "/audio/attempt", query=b"attempt=independent-04-004"))[0] == 200

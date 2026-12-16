@@ -10,6 +10,7 @@ from scipy.signal import find_peaks
 
 from dsp import dtw_matcher
 from dsp.normalizer import normalize_pitch_points, smooth_semitone_contour
+from dsp.scoring_config import LEGACY_V1_CONFIG
 
 
 SHIFTS = (-0.5, -0.25, 0.0, 0.25, 0.5)
@@ -70,7 +71,8 @@ def observe_match(contour, reference, *, no_drift=False, no_smoothing=False):
             scope.enter_context(patch.object(dtw_matcher, "smooth_semitone_contour",
                                              lambda values, window_size: np.asarray(values, dtype=np.float32)))
         result = dtw_matcher.match_pitch_contours(contour["points"], reference.points,
-                                                  contour.get("tonicF0Hz"), reference.tonic)
+                                                  contour.get("tonicF0Hz"), reference.tonic,
+                                                  config=LEGACY_V1_CONFIG)
     if not candidates:
         return Observation(result, None, (), calls)
     user, ref, path, shift, distance = min(candidates, key=lambda candidate: candidate[-1])

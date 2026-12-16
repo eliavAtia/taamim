@@ -4,6 +4,7 @@ import numpy as np
 
 from dsp import dtw_matcher
 from dsp.normalizer import normalize_pitch_points, smooth_semitone_contour
+from dsp.scoring_config import LEGACY_V1_CONFIG
 from experiments.phase2.features import (
     FEATURES, alignment_features, deltas, experimental_score, observe_match, reference_features,
 )
@@ -133,7 +134,8 @@ def compare(contour, reference, shape, config):
     """Profile one expected reference. Cross-trope comparisons belong to the offline caller."""
     if config["kind"] == "legacy" and not config["weights"]:
         result = dtw_matcher.match_pitch_contours(contour["points"], reference.points, contour.get("tonicF0Hz"),
-                                                  reference.tonic, pass_threshold=config["threshold"])
+                                                  reference.tonic, pass_threshold=config["threshold"],
+                                                  config=LEGACY_V1_CONFIG)
         return result["accuracyScore"]
     observation = observe_match(contour, reference)
     if config["kind"] == "legacy":

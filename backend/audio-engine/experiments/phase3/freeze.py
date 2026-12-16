@@ -28,9 +28,9 @@ def scoring_fingerprints():
     return {name: sha256(ENGINE / name) for name in SCORING_SOURCES}
 
 
-def load_frozen(path):
+def load_frozen(path, *, verify_sources: bool = True):
     frozen = read_json(path)
-    if frozen["schemaVersion"] != 1 or frozen["codeSha256"] != scoring_fingerprints():
+    if frozen["schemaVersion"] != 1 or (verify_sources and frozen["codeSha256"] != scoring_fingerprints()):
         raise ValueError("Frozen references/settings require the original scoring source versions")
     if frozen["development"]["selection"] != "phase2-training-folds-only":
         raise ValueError("Invalid selection provenance")

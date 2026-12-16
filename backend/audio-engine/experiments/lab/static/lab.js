@@ -24,20 +24,37 @@ function say(text) {
   byId("message").textContent = text || "";
 }
 function tropeName(id) { return library.tropes.find(item => item.id === id)?.name || id || "מקומי"; }
+function matchesDataset(item, filter) {
+  if (filter === "all") return true;
+  if (filter === "independent:valid") return item.dataset === "independent" && item.label === "valid";
+  if (filter === "independent:invalid") return item.dataset === "independent" && item.label === "invalid";
+  return item.dataset === filter;
+}
+function formatAttemptLabel(item) {
+  if (item.dataset === "independent") {
+    const tag = item.label === "invalid" ? "שגוי" : "תקין";
+    return `${item.name} · ${tropeName(item.trope)} · ${tag} (${item.category || ""})`;
+  }
+  return `${item.name} · ${tropeName(item.trope)}`;
+}
 function choices(preserve) {
   const trope = byId("trope").value;
+  const dataset = byId("dataset") ? byId("dataset").value : "all";
   const ref = preserve ? byId("reference").value : "frozen";
   const attempt = preserve ? byId("attempt").value : null;
-  const sorted = [...library.attempts].sort((a,b) => Number(b.trope === trope) - Number(a.trope === trope) || Number(b.partition === "test") - Number(a.partition === "test"));
+  const pool = library.attempts.filter(item => matchesDataset(item, dataset));
+  const sorted = [...pool].sort((a,b) => Number(b.trope === trope) - Number(a.trope === trope) || Number(b.dataset === "independent") - Number(a.dataset === "independent") || Number(b.partition === "test") - Number(a.partition === "test"));
   selectRows(byId("reference"), library.references[trope], ref);
-  selectRows(byId("attempt"), sorted.map(item => ({id:item.id, name:`${item.name} · ${tropeName(item.trope)}`})), attempt);
+  selectRows(byId("attempt"), sorted.length ? sorted.map(item => ({id:item.id, name:formatAttemptLabel(item)})) : [{id:"", name:"אין הקלטות במאגר שנבחר"}], attempt);
   filterCases();
 }
 function filterCases() {
   const type = byId("case-type").value;
   const target = byId("trope").value;
-  selectedCase = library.cases.filter(item => item.type === type && item.targetTropeId === target && item.configuration === active);
-  const entries = selectedCase.map((item, index) => ({id:String(index),name:`${item.segmentId} · ${tropeName(item.actualTropeId)} · ${item.score}`}));
+  const dataset = byId("dataset") ? byId("dataset").value : "all";
+  const wantDataset = dataset.startsWith("independent") ? "independent" : (dataset === "owner-split" ? "owner-split" : null);
+  selectedCase = library.cases.filter(item => item.type === type && item.targetTropeId === target && item.configuration === active && (!wantDataset || item.dataset === wantDataset));
+  const entries = selectedCase.map((item, index) => ({id:String(index),name:`${item.segmentId} · ${item.dataset === "independent" ? "עצמאי" : "מקורי"} · ${tropeName(item.actualTropeId)} · ${item.score}`}));
   selectRows(byId("case"), entries.length ? entries : [{id:"",name:"אין מקרים בתצורה ובטעם שנבחרו"}]);
   byId("open-case").disabled = !entries.length;
 }
@@ -160,10 +177,11 @@ async function initialize() {
     choices(false);
     byId("health").textContent=`${library.attempts.length} ביצועים בספרייה`;
     byId("trope").onchange=()=>choices(false);
+    if(byId("dataset")) byId("dataset").onchange=()=>choices(false);
     byId("case-type").onchange=filterCases;
     byId("run").onclick=run;
     ["units","overlay"].forEach(id=>byId(id).onchange=render);
-    byId("open-case").onclick=()=>{const row=selectedCase[Number(byId("case").value)];if(row){byId("attempt").value=row.segmentId;byId("reference").value="frozen";run();}};
+    byId("open-case").onclick=()=>{const row=selectedCase[Number(byId("case").value)];if(row){if(byId("dataset")&&!byId("attempt").querySelector(`option[value="${row.segmentId}"]`)){byId("dataset").value="all";choices(false);}byId("attempt").value=row.segmentId;byId("reference").value="frozen";run();}};
     new ResizeObserver(()=>render()).observe(byId("pitch"));
     await run();
   } catch (error) { byId("health").textContent="הספרייה לא זמינה"; say(error.message); }

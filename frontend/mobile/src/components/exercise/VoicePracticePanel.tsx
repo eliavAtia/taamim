@@ -13,6 +13,11 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from 'expo-audio';
+import {
+  FeedbackTier,
+  PrimaryScoringIssue,
+  ScoringPenalties,
+} from '@taamim/shared-types';
 import { API_ENDPOINTS } from '../../config/api';
 import { theme } from '../../theme';
 import { AudioPlayerButton } from './AudioPlayerButton';
@@ -38,6 +43,55 @@ export interface EvaluationResult {
   feedbackHebrew: string;      // משוב מילולי מותאם אישית בעברית
   xpEarned?: number;           // נקודות ניסיון שנצברו
   userContour?: UserContourData; // קו הגובה של המשתמש להצגה על הגרף
+  feedbackTier?: FeedbackTier;
+  primaryIssue?: PrimaryScoringIssue | null;
+  refinementHintHebrew?: string | null;
+  matchedVariantId?: string | null;
+  matchedVariantIndex?: number | null;
+  rawDtwScore?: number | null;
+  penalties?: ScoringPenalties | null;
+}
+
+const PRIMARY_ISSUE_FALLBACK_HINTS: Record<PrimaryScoringIssue, string> = {
+  direction: 'התחל והמשך באותו כיוון עלייה וירידה כמו בחזן.',
+  range: 'הדגש מעט יותר את ההפרש בין הצלילים הגבוהים לנמוכים.',
+  alignment: 'שמור על קצב אחיד והשלם את סיום הטעם במלואו.',
+  too_short: 'נסה לשיר את הטעם במלואו ובקול ברור קרוב יותר למיקרופון.',
+  pitch: 'האזן שוב לצלילי החזן וכוון אל גובה הפתיחה.',
+};
+
+export function resolveFeedbackTier(result: EvaluationResult): FeedbackTier {
+  if (
+    result.feedbackTier === 'excellent' ||
+    result.feedbackTier === 'good' ||
+    result.feedbackTier === 'retry'
+  ) {
+    return result.feedbackTier;
+  }
+  if (result.isPassed) {
+    return result.accuracyScore >= 80 ? 'excellent' : 'good';
+  }
+  return 'retry';
+}
+
+export function resolveCoachingHintHebrew(
+  result: EvaluationResult,
+  tier: FeedbackTier,
+): string | null {
+  if (tier === 'excellent') {
+    return null;
+  }
+  const explicit = result.refinementHintHebrew?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  if (result.primaryIssue && result.primaryIssue in PRIMARY_ISSUE_FALLBACK_HINTS) {
+    return PRIMARY_ISSUE_FALLBACK_HINTS[result.primaryIssue];
+  }
+  if (tier === 'retry') {
+    return 'האזן שוב לדוגמת החזן ונסה לעקוב אחר הקו המלודי.';
+  }
+  return null;
 }
 
 export interface VoicePracticePanelProps {
@@ -266,6 +320,10 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   const voicedUserPoints = result?.userContour?.points?.filter(
     (pt: any) => pt.isVoiced !== false,
   );
+  const resultTier = result ? resolveFeedbackTier(result) : null;
+  const coachingHint = result && resultTier ? resolveCoachingHintHebrew(result, resultTier) : null;
+  const distinctHint =
+    coachingHint && coachingHint !== result?.feedbackHebrew?.trim() ? coachingHint : null;
 
   return (
     <View style={styles.container} onLayout={(event) => setGraphWidth(event.nativeEvent.layout.width)}>
@@ -321,11 +379,60 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
       )}
 
       {/* DTW Pedagogical Scoring Results */}
-      {result && (
-        <View style={[styles.resultCard, result.isPassed ? styles.passCard : styles.failCard]}>
-          <Text style={styles.resultTitle}>{result.isPassed ? '👏 עבר בהצלחה!' : '💪 כדאי לנסות שוב'}</Text>
-          <Text style={styles.scoreText}>{Math.round(result.accuracyScore)}%</Text>
+      {result && resultTier && (
+        <View
+          testID="voice-result-card"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.resultCard,
+            resultTier === 'excellent'
+              ? styles.excellentCard
+              : resultTier === 'good'
+              ? styles.goodCard
+              : styles.retryCard,
+          ]}
+        >
+          <Text
+            testID="voice-result-tier"
+            style={[
+              styles.resultTitle,
+              resultTier === 'excellent'
+                ? styles.excellentTitle
+                : resultTier === 'good'
+                ? styles.goodTitle
+                : styles.retryTitle,
+            ]}
+          >
+            {resultTier === 'excellent'
+              ? '👏 ביצוע מצוין!'
+              : resultTier === 'good'
+              ? '✓ עברת בהצלחה!'
+              : '💪 כמעט! ננסה שוב'}
+          </Text>
+          <Text
+            style={[
+              styles.scoreText,
+              resultTier === 'excellent'
+                ? styles.excellentScore
+                : resultTier === 'good'
+                ? styles.goodScore
+                : styles.retryScore,
+            ]}
+          >
+            {Math.round(result.accuracyScore)}%
+          </Text>
           <Text style={styles.feedbackText}>{result.feedbackHebrew}</Text>
+          {distinctHint && (
+            <View
+              testID="voice-refinement-hint"
+              style={[
+                styles.hintBox,
+                resultTier === 'good' ? styles.goodHintBox : styles.retryHintBox,
+              ]}
+            >
+              <Text style={styles.hintText}>{distinctHint}</Text>
+            </View>
+          )}
           <Text style={styles.detailsText}>
             דיוק צליל {Math.round(result.pitchAccuracy)}% · דיוק קצב {Math.round(result.timingAccuracy)}%
             {result.xpEarned ? ` · +${result.xpEarned} נקודות XP` : ''}
@@ -386,34 +493,63 @@ const styles = StyleSheet.create({
   resultCard: {
     width: '100%',
     borderRadius: theme.borderRadius.lg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     padding: theme.spacing.md,
     marginTop: theme.spacing.md,
     alignItems: 'center',
   },
-  passCard: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#10B981',
+  excellentCard: {
+    backgroundColor: theme.colors.successLight,
+    borderColor: theme.colors.success,
   },
-  failCard: {
-    backgroundColor: '#FEF2F2',
+  goodCard: {
+    backgroundColor: theme.colors.primaryLight,
+    borderColor: theme.colors.primary,
+  },
+  retryCard: {
+    backgroundColor: theme.colors.errorLight,
     borderColor: theme.colors.error,
   },
   resultTitle: {
-    color: theme.colors.textPrimary,
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.md,
     fontWeight: '700',
+    writingDirection: 'rtl',
+    textAlign: 'center',
   },
+  excellentTitle: { color: theme.colors.successDark },
+  goodTitle: { color: theme.colors.primaryDark },
+  retryTitle: { color: theme.colors.errorDark },
   scoreText: {
-    color: theme.colors.primary,
     fontSize: 34,
     fontWeight: '800',
     marginVertical: theme.spacing.xs,
   },
+  excellentScore: { color: theme.colors.successDark },
+  goodScore: { color: theme.colors.primaryDark },
+  retryScore: { color: theme.colors.errorDark },
   feedbackText: {
     color: theme.colors.textPrimary,
     fontFamily: theme.typography.fonts.regular,
+    writingDirection: 'rtl',
+    textAlign: 'center',
+  },
+  hintBox: {
+    width: '100%',
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
+    marginTop: theme.spacing.sm,
+  },
+  goodHintBox: { borderColor: theme.colors.primarySoft },
+  retryHintBox: { borderColor: '#FECDD3' },
+  hintText: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fonts.regular,
+    fontSize: theme.typography.sizes.sm,
+    writingDirection: 'rtl',
     textAlign: 'center',
   },
   detailsText: {
@@ -421,6 +557,7 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.xs,
     marginTop: theme.spacing.sm,
+    writingDirection: 'rtl',
     textAlign: 'center',
   },
 });

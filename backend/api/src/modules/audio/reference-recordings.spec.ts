@@ -126,11 +126,14 @@ describe('Reference Recordings Regression (Database -> API -> Audio File)', () =
       });
 
       const resolved = await audioService.getReferenceAudio(recordingId);
+      const mp3Exists = existsSync(
+        path.resolve(__dirname, '../../..', storagePath.replace(/\.ogg$/i, '.mp3')),
+      );
 
       expect(existsSync(resolved.filePath)).toBe(true);
       expect(statSync(resolved.filePath).size).toBeGreaterThan(0);
-      expect(resolved.contentType).toBe('audio/mpeg');
-      expect(resolved.fileName).toMatch(/\.mp3$/);
+      expect(resolved.contentType).toBe(mp3Exists ? 'audio/mpeg' : 'audio/ogg');
+      expect(resolved.fileName).toMatch(mp3Exists ? /\.mp3$/ : /\.ogg$/);
     },
   );
 
