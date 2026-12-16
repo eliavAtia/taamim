@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "moroccan-cantillation-independent-v1",
+  "partition": "independent-test",
+  "expectedTotal": 150,
+  "categories": {
+    "valid": ["natural", "natural", "natural", "natural", "natural", "natural", "natural", "natural", "natural", "natural", "higher_register", "higher_register", "lower_register", "lower_register", "faster", "faster", "faster", "slower", "slower", "slower", "legitimate_melodic_variation", "legitimate_melodic_variation", "legitimate_melodic_variation"],
+    "invalid": ["incorrect_characteristic_pitch", "incorrect_melodic_direction", "similar_incorrect_ornament", "missing_beginning", "missing_beginning", "missing_ending", "missing_ending"]
+  },
+  "recordings": [
+    {"filename": "SHENEY_GERISHIN_VALID_TEST.m4a", "trope": "seed-taam-shnei-gerishin", "label": "valid", "expectedPerformances": 23},
+    {"filename": "SHENEY_GERISHIN_INVALID_TEST.m4a", "trope": "seed-taam-shnei-gerishin", "label": "invalid", "expectedPerformances": 7},
+    {"filename": "ZAKEF_KATON_VALID_TEST.m4a", "trope": "seed-taam-zaqef-qaton", "label": "valid", "expectedPerformances": 23},
+    {"filename": "ZAKEF_KATON_INVALID_TEST.m4a", "trope": "seed-taam-zaqef-qaton", "label": "invalid", "expectedPerformances": 7},
+    {"filename": "TALSHA_VALID_TEST.m4a", "trope": "seed-taam-talsha", "label": "valid", "expectedPerformances": 23},
+    {"filename": "TALSHA_INVALID_TEST.m4a", "trope": "seed-taam-talsha", "label": "invalid", "expectedPerformances": 7},
+    {"filename": "SOF_PASUK_VALID_TEST.m4a", "trope": "seed-taam-sof-pasuk", "label": "valid", "expectedPerformances": 23},
+    {"filename": "SOF_PASUK_INVALID_TEST.m4a", "trope": "seed-taam-sof-pasuk", "label": "invalid", "expectedPerformances": 7},
+    {"filename": "REVIA_VALID_TEST.m4a", "trope": "seed-taam-revia", "label": "valid", "expectedPerformances": 23},
+    {"filename": "REVIA_INVALID_TEST.m4a", "trope": "seed-taam-revia", "label": "invalid", "expectedPerformances": 7}
+  ]
+}
