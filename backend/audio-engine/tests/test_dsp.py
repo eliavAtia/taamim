@@ -677,6 +677,93 @@ class DspPipelineTests(unittest.TestCase):
         self.assertEqual(result["tonicF0Hz"], 220.0)
         self.assertFalse(any(point["isVoiced"] for point in result["points"]))
 
+    def test_free_word_mode_tolerates_leading_syllables_and_short_trope_guidance(self):
+        from dataclasses import replace as dc_replace
+        from dsp.reference_registry import ReferenceRegistry
+
+        base = np.interp(
+            np.linspace(0.0, 1.0, 48),
+            [0.0, 0.25, 0.55, 0.8, 1.0],
+            [0.0, 2.2, 4.0, 1.2, -1.5],
+        )
+        warped_axis = np.linspace(0.0, 1.0, 56) ** 2.4
+        custom_word_curve = np.interp(warped_axis, np.linspace(0.0, 1.0, 48), base)
+
+        legacy_like = dc_replace(DEFAULT_SCORING_CONFIG, min_relative_voiced_ratio=0.9)
+        free_res = match_pitch_contours(
+            make_points(custom_word_curve, tonic_hz=235.0),
+            make_points(base, tonic_hz=145.0),
+            user_tonic_f0=235.0,
+            reference_tonic_f0=145.0,
+            config=legacy_like,
+            challenge_mode="free_word",
+            trope_id="seed-taam-zaqef-qaton",
+        )
+        self.assertTrue(free_res["isPassed"])
+        self.assertEqual(free_res["challengeMode"], "free_word")
+        self.assertLessEqual(free_res["penalties"]["warp"], 12.0)
+
+        short_align = match_pitch_contours(
+            make_points(np.full(22, 0.5)),
+            make_points(base),
+            challenge_mode="free_word",
+            trope_id="seed-taam-zaqef-qaton",
+        )
+        self.assertFalse(short_align["isPassed"])
+        self.assertEqual(short_align["challengeMode"], "free_word")
+        self.assertIsNotNone(short_align["refinementHintHebrew"])
+
+        moderate_warped = np.interp(
+            np.linspace(0.0, 1.0, 48) ** 2.8,
+            np.linspace(0.0, 1.0, 48),
+            base * 0.65 + 0.5,
+        )
+        moderate_res = match_pitch_contours(
+            make_points(moderate_warped),
+            make_points(base),
+            challenge_mode="free_word",
+            trope_id="seed-taam-zaqef-qaton",
+        )
+        if moderate_res["primaryIssue"] == "alignment" and moderate_res["refinementHintHebrew"]:
+            self.assertIn("2–4 הברות", moderate_res["refinementHintHebrew"])
+
+        reg = ReferenceRegistry()
+        reg.upsert_trope("seed-taam-zaqef-qaton", "זקף קטון", "Zaqef Qaton")
+        reg.register_variant(
+            "seed-taam-zaqef-qaton",
+            "var-zakef-neutral",
+            "תבנית ניטרלית",
+            "Neutral Template",
+            145.0,
+            make_points(base, tonic_hz=145.0),
+            kind="single",
+        )
+        prev_registry = getattr(app.state, "reference_registry", None)
+        app.state.reference_registry = reg
+        try:
+            status_fw, payload_fw = asyncio.run(
+                _asgi_request(
+                    "POST",
+                    "/api/v1/score-attempt",
+                    {
+                        "userContour": {
+                            "tonicF0Hz": 235.0,
+                            "points": make_points(base, tonic_hz=235.0),
+                        },
+                        "tropeId": "seed-taam-zaqef-qaton",
+                        "wordHebrew": "אליאב",
+                        "challengeMode": "free_word",
+                    },
+                )
+            )
+            self.assertEqual(status_fw, 200)
+            self.assertTrue(payload_fw["isPassed"])
+            self.assertEqual(payload_fw["challengeMode"], "free_word")
+            self.assertEqual(payload_fw["matchedVariantId"], "var-zakef-neutral")
+            DTWResult(**payload_fw)
+        finally:
+            app.state.reference_registry = prev_registry
+
 
 if __name__ == "__main__":
     unittest.main()

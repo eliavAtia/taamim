@@ -1,6 +1,7 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import {
   AudioEngineScoreResponse,
+  ChallengeMode,
   FeedbackTier,
   PitchPoint,
   PrimaryScoringIssue,
@@ -20,6 +21,14 @@ export class EvaluateAudioBodyDto {
   @IsOptional()
   @IsString()
   tropeId?: string;
+
+  @IsOptional()
+  @IsIn(['guided', 'free_word'])
+  challengeMode?: ChallengeMode;
+
+  @IsOptional()
+  @IsString()
+  customWordHebrew?: string;
 }
 
 export interface SiblingReferenceRecord {
@@ -30,6 +39,7 @@ export interface SiblingReferenceRecord {
 }
 
 export interface AdditiveScoreMetadata {
+  challengeMode?: ChallengeMode;
   feedbackTier?: FeedbackTier;
   primaryIssue?: PrimaryScoringIssue | null;
   refinementHintHebrew?: string | null;
@@ -84,6 +94,7 @@ export function buildScoringRequestPayload(
   primaryTonicF0: number,
   siblingRecords: SiblingReferenceRecord[] = [],
   tropeId?: string,
+  challengeMode?: ChallengeMode,
 ) {
   let referenceContours: ReferenceVariantContour[] | undefined;
 
@@ -133,7 +144,10 @@ export function buildScoringRequestPayload(
     referenceContour: primaryContour,
     referenceTonicF0: primaryTonicF0,
     ...(referenceContours && referenceContours.length > 0 ? { referenceContours } : {}),
-    ...(tropeId && referenceContours && referenceContours.length > 0 ? { tropeId } : {}),
+    ...(tropeId && (challengeMode === 'free_word' || (referenceContours && referenceContours.length > 0))
+      ? { tropeId }
+      : {}),
+    ...(challengeMode ? { challengeMode } : {}),
   };
 }
 
@@ -145,6 +159,9 @@ export function extractAdditiveScoreMetadata(
   engineData: Partial<AudioEngineScoreResponse> & { tier?: FeedbackTier },
 ): AdditiveScoreMetadata {
   const result: AdditiveScoreMetadata = {};
+  if (engineData.challengeMode === 'guided' || engineData.challengeMode === 'free_word') {
+    result.challengeMode = engineData.challengeMode;
+  }
   const tier = engineData.feedbackTier ?? engineData.tier;
   if (tier === 'excellent' || tier === 'good' || tier === 'retry') {
     result.feedbackTier = tier;

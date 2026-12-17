@@ -2,6 +2,29 @@
  * Audio DSP & Pitch Processing Types
  */
 
+export type ChallengeMode = 'guided' | 'free_word';
+
+export interface FreeWordChallengeTrope {
+  tropeId: string;
+  nameHebrew: string;
+  nameEnglish: string;
+  symbolSlug?: string | null;
+  referenceRecordingId?: string | null;
+  reminderAudioUrl?: string | null;
+  durationMs?: number | null;
+  recommendedSyllables: string;
+  syllableHintHebrew: string;
+  hasMultiVariantReference: boolean;
+  isShortTrope: boolean;
+}
+
+export interface FreeWordChallengePrompt {
+  id: string;
+  labelHebrew: string;
+  placeholderHebrew: string;
+  suggestedWords?: string[];
+}
+
 export type FeedbackTier = 'excellent' | 'good' | 'retry';
 
 export type PrimaryScoringIssue =
@@ -49,6 +72,7 @@ export interface AudioEngineScoreRequest {
   referenceTonicF0?: number | null;
   tropeId?: string;
   wordHebrew?: string;
+  challengeMode?: ChallengeMode;
 }
 
 export interface AudioEngineScoreResponse {
@@ -58,6 +82,7 @@ export interface AudioEngineScoreResponse {
   timingAccuracy: number;
   isPassed: boolean;
   feedbackHebrew: string;
+  challengeMode?: ChallengeMode;
   tier?: FeedbackTier;
   feedbackTier?: FeedbackTier;
   primaryIssue?: PrimaryScoringIssue | 'insufficient_voice' | null;
@@ -76,6 +101,7 @@ export interface AttemptEvaluationResponse {
   isPassed: boolean;
   feedbackHebrew: string;
   xpEarned: number;
+  challengeMode?: ChallengeMode;
   userContour: {
     points: PitchPoint[];
     tonicF0Hz: number;
@@ -90,6 +116,12 @@ export interface AttemptEvaluationResponse {
   penalties?: ScoringPenalties | null;
 }
 
+export interface FreeWordChallengeResult extends AttemptEvaluationResponse {
+  challengeMode: 'free_word';
+  tropeId?: string;
+  customWordHebrew?: string;
+}
+
 export interface DTWAnalysisRequest {
   userRecordingUrl?: string;
   referenceRecordingId: string;
@@ -102,6 +134,7 @@ export interface DTWAnalysisResponse {
   timingAccuracy: number;     // 0 to 100 percentage
   isPassed: boolean;          // True if overallScore >= threshold (typically 65)
   feedbackHebrew: string;     // e.g. "מצוין! סלסול מרוקאי מדויק ומלוטש להפליא!"
+  challengeMode?: ChallengeMode;
   userTonicF0: number;
   referenceTonicF0: number;
   userPitchContour: PitchPoint[];

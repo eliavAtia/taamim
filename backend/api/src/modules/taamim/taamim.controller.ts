@@ -14,6 +14,12 @@ export class TaamimController {
     return this.taamimService.getAllTaamim();
   }
 
+  @Get('free-word-challenge')
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  async getFreeWordChallengeTropes() {
+    return this.taamimService.getFreeWordChallengeTropes();
+  }
+
   @Get('images/:type/:filename')
   serveImage(
     @Param('type') type: string,

@@ -5,7 +5,7 @@ import logging
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 
 from dsp.pitch_extractor import extract_pitch_contour
 from dsp.dtw_matcher import match_pitch_contours, match_pitch_against_variants
@@ -35,6 +35,7 @@ class ScoreAttemptPayload(BaseModel):
     referenceTonicF0: Optional[float] = None
     tropeId: Optional[str] = None
     wordHebrew: Optional[str] = None
+    challengeMode: Optional[Literal["guided", "free_word"]] = None
 
 
 def _get_reference_registry() -> Optional[ReferenceRegistry]:
@@ -171,19 +172,29 @@ def score_attempt(payload: ScoreAttemptPayload):
     and returns Moroccan cantillation accuracy and Hebrew pedagogical feedback.
     """
     user_points = payload.userContour.get("points", [])
+    mode = payload.challengeMode or "guided"
     variants = _extract_reference_variants(
         payload.referenceContour,
         payload.referenceContours,
         payload.referenceTonicF0,
     )
 
-    if not variants and payload.tropeId:
+    if payload.tropeId:
         registry = _get_reference_registry()
         if registry is not None:
-            variants = registry.get_scoring_variants(
-                payload.tropeId,
-                word_hebrew=payload.wordHebrew,
-            )
+            if not variants:
+                variants = registry.get_scoring_variants(
+                    payload.tropeId,
+                    word_hebrew=None if mode == "free_word" else payload.wordHebrew,
+                )
+            elif mode == "free_word":
+                seen_ids = {str(v["id"]) for v in variants if v.get("id") is not None}
+                for reg_variant in registry.get_scoring_variants(payload.tropeId, word_hebrew=None):
+                    reg_id = reg_variant.get("id")
+                    if reg_id is None or str(reg_id) not in seen_ids:
+                        variants.append(reg_variant)
+                        if reg_id is not None:
+                            seen_ids.add(str(reg_id))
 
     if not user_points or not variants:
         raise HTTPException(status_code=400, detail="Invalid user or reference contour data")
@@ -196,6 +207,8 @@ def score_attempt(payload: ScoreAttemptPayload):
             single["points"],
             user_tonic_f0=user_tonic,
             reference_tonic_f0=single["tonicF0Hz"],
+            challenge_mode=mode,
+            trope_id=payload.tropeId,
         )
         if single["id"] is not None:
             result["matchedVariantId"] = str(single["id"])
@@ -206,6 +219,8 @@ def score_attempt(payload: ScoreAttemptPayload):
         variants,
         user_tonic_f0=user_tonic,
         default_reference_tonic_f0=payload.referenceTonicF0,
+        challenge_mode=mode,
+        trope_id=payload.tropeId,
     )
 
 

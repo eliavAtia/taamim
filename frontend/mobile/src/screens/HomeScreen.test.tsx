@@ -32,6 +32,18 @@ jest.mock('./PracticeScreen', () => {
   };
 });
 
+jest.mock('../components/exercise/FreeWordChallengeGame', () => {
+  const { Text, TouchableOpacity } = require('react-native');
+  return {
+    FreeWordChallengeGame: ({ onBack }: { onBack: () => void }) => (
+      <>
+        <Text>אתגר המילה החופשית פתוח</Text>
+        <TouchableOpacity onPress={onBack}><Text>חזרה מהאתגר בבדיקה</Text></TouchableOpacity>
+      </>
+    ),
+  };
+});
+
 const demoId = 'seed-user-david-001';
 
 const Demo = () => {

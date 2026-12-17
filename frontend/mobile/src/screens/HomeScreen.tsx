@@ -7,6 +7,7 @@ import { useLessonTypography } from '../theme/useLessonTypography';
 import { useAuth } from '../context/AuthContext';
 import { PathIcon, PathIconName } from '../components/PathIcon';
 import { PracticeScreen } from './PracticeScreen';
+import { FreeWordChallengeGame } from '../components/exercise/FreeWordChallengeGame';
 import { CURRICULUM_UNITS, CurriculumLesson, getPartTitle, LESSON_KINDS } from '../utils/lessonBuilder';
 import { API_ENDPOINTS } from '../config/api';
 import { prefetchTaamimCatalog } from '../utils/audioPrefetcher';
@@ -63,6 +64,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
   const { heading: headingFont, body: bodyFont } = useLessonTypography();
   const [preview, setPreview] = useState<LessonPreview | null>(null);
   const [active, setActive] = useState<LessonSelection | null>(null);
+  const [freeWordOpen, setFreeWordOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [cardHeight, setCardHeight] = useState(0);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -106,6 +108,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
     });
     return () => subscription.remove();
   }, [preview]);
+
+  if (freeWordOpen) {
+    return (
+      <FreeWordChallengeGame
+        onBack={() => {
+          needsRestore.current = true;
+          setFreeWordOpen(false);
+          onLessonVisibilityChange?.(false);
+        }}
+      />
+    );
+  }
 
   if (active) {
     const { lesson, part } = active;
@@ -174,6 +188,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
         <Text accessibilityRole="header" style={[styles.bannerTitle, headingFont]}>
           {`יחידה ${visibleUnit.id} · `}<Text>{visibleUnit.title}</Text>
         </Text>
+      </View>
+
+      <View style={styles.challengeRow}>
+        <TouchableOpacity
+          testID="open-free-word-challenge"
+          accessibilityRole="button"
+          accessibilityLabel="אתגר המילה החופשית · קרא את שמך בטעם"
+          onPress={() => {
+            setPreview(null);
+            setFreeWordOpen(true);
+            onLessonVisibilityChange?.(true);
+          }}
+          style={styles.challengeButton}
+          activeOpacity={0.82}
+        >
+          <PathIcon name="sound" color={colors.primaryDark} size={18} />
+          <Text style={[styles.challengeButtonText, headingFont]}>אתגר המילה החופשית · קרא את שמך בטעם</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.viewport} onLayout={({ nativeEvent }) => setViewportHeight(nativeEvent.layout.height)}>
@@ -399,4 +431,32 @@ const styles = StyleSheet.create({
   },
   reviewButton: { minHeight: 48, padding: spacing.sm, justifyContent: 'center' },
   actionLabel: { fontSize: typography.sizes.md, color: colors.textOnPrimary, textAlign: 'center' },
+  challengeRow: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  challengeButton: {
+    minHeight: 48,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1.5,
+    borderColor: colors.primarySoft,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  challengeButtonText: {
+    fontSize: typography.sizes.sm,
+    color: colors.primaryDark,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
 });

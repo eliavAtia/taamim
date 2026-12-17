@@ -1,6 +1,9 @@
 """Moroccan cantillation Dynamic Time Warping (DTW) alignment and pedagogical scoring."""
 
+from dataclasses import replace
+import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+import unicodedata
 import numpy as np
 from fastdtw import fastdtw
 from pydantic import BaseModel, Field
@@ -16,6 +19,45 @@ from .scoring_config import DEFAULT_SCORING_CONFIG, LEGACY_V1_CONFIG, ScoringCon
 
 TierName = Literal["excellent", "good", "retry"]
 IssueName = Literal["too_short", "pitch", "direction", "range", "alignment"]
+ChallengeMode = Literal["guided", "free_word"]
+
+_SHORT_TROPE_TOKENS = frozenset({
+    "zakef-katan",
+    "zaqef-qaton",
+    "zakef_katon",
+    "maarich",
+    "tarha",
+    "pasek",
+    "paseq",
+    "yetiv",
+    "זקף קטון",
+    "זקף קטן",
+    "זקף-קטון",
+    "זקף-קטן",
+    "מאריך",
+    "טרחא",
+    "תרחא",
+    "פסק",
+    "פסיק",
+    "יתיב",
+})
+
+
+def is_short_trope(trope_id: Optional[str]) -> bool:
+    """Return True if a trope identifier/name maps to a short-duration motif."""
+    if not trope_id:
+        return False
+    cleaned = unicodedata.normalize("NFC", str(trope_id).strip())
+    stripped = re.sub(r"[\u0591-\u05C7]", "", cleaned)
+    lowered = stripped.lower()
+    if lowered.startswith("seed-taam-"):
+        lowered = lowered[len("seed-taam-"):]
+    hyphenated = re.sub(r"[\s_]+", "-", lowered)
+    return (
+        stripped in _SHORT_TROPE_TOKENS
+        or lowered in _SHORT_TROPE_TOKENS
+        or hyphenated in _SHORT_TROPE_TOKENS
+    )
 
 
 class DTWResult(BaseModel):
@@ -29,6 +71,7 @@ class DTWResult(BaseModel):
     isPassed: bool
     tier: TierName
     feedbackTier: TierName
+    challengeMode: Optional[ChallengeMode] = None
     primaryIssue: Optional[IssueName] = None
     refinementHintHebrew: Optional[str] = None
     penalties: Dict[str, float] = Field(
@@ -231,6 +274,8 @@ def _build_tiered_feedback(
     ref_range: float,
     threshold: float,
     config: ScoringConfig,
+    challenge_mode: ChallengeMode = "guided",
+    trope_id: Optional[str] = None,
 ) -> Tuple[TierName, Optional[IssueName], Optional[str], str]:
     """Generate tiered Hebrew feedback, optional refinement hint, and primary error reason."""
     if overall_score >= config.excellent_threshold:
@@ -245,24 +290,49 @@ def _build_tiered_feedback(
         pitch_accuracy, timing_factor, penalties, user_range, ref_range
     )
 
-    good_hints: Dict[IssueName, str] = {
-        "direction": "שים לב לכיוון העליות והירידות במהלך הסלסול.",
-        "range": "הדגש מעט יותר את המרווחים בין הצליל הגבוה לנמוך.",
-        "alignment": "הקפד להשלים את סיום הטעם בקצב יציב.",
-        "pitch": "כדאי לדייק מעט יותר בגובה הצלילים מול החזן.",
-    }
-    retry_messages: Dict[IssueName, str] = {
-        "direction": "כיוון המנגינה הפוך או שונה מהטעם. האזן שוב לעליות ולירידות של החזן.",
-        "range": "השירה שטוחה מדי או חסרת מנעד. נסה להדגיש את הגבהים והירידות של הטעם.",
-        "alignment": "הטעם לא הושלם או שהתזמון אינו תואם את המבנה. שים לב לפתיחה ולסיום של החזן.",
-        "pitch": "גובה הצלילים אינו תואם את הטעם המרוקאי. האזן שוב לחזן ונסה לשיר אחריו במדויק.",
-    }
-    retry_hints: Dict[IssueName, str] = {
-        "direction": "התחל והמשך באותו כיוון עלייה וירידה כמו בחזן.",
-        "range": "הרחב מעט את ההבדל בין הצלילים הגבוהים לנמוכים.",
-        "alignment": "שמור על קצב אחיד והשלם את סיום הטעם במלואו.",
-        "pitch": "האזן לצליל הפתיחה של החזן וכוון אליו לפני המשך השירה.",
-    }
+    if challenge_mode == "free_word":
+        alignment_hint = (
+            "בטעם קצר זה כדאי לבחור מילה בת 2–4 הברות ולהלביש את הסלסול על ההברה המוטעמת."
+            if is_short_trope(trope_id)
+            else "באתגר המילה החופשית כדאי לבחור מילה בת 2–4 הברות ולסיים את הסלסול על ההברה המרכזית."
+        )
+        good_hints: Dict[IssueName, str] = {
+            "direction": "שים לב לשמור על כיוון העליות והירידות של הטעם על המילה שבחרת.",
+            "range": "הדגש מעט יותר את המרווחים המלודיים במילה שבחרת.",
+            "alignment": alignment_hint,
+            "pitch": "כדאי לדייק מעט יותר בתבנית הגבהים של הטעם על המילה.",
+        }
+        retry_hints: Dict[IssueName, str] = {
+            "direction": "הקפד על כיוון העלייה והירידה של הטעם על ההברות של המילה שבחרת.",
+            "range": "הרחב את המרווחים המלודיים על ההברה המוטעמת במילה שבחרת.",
+            "alignment": alignment_hint,
+            "pitch": "במילה חופשית שים לב לשמור על התבנית המלודית של הטעם גם כשהמילה שונה.",
+        }
+        retry_messages: Dict[IssueName, str] = {
+            "direction": "כיוון המנגינה במילה שבחרת שונה ממבנה הטעם. נסה לעקוב אחר העליות והירידות.",
+            "range": "המנעד במילה שבחרת שטוח מדי. נסה להדגיש את השיא והסיום של הטעם.",
+            "alignment": "חלק מהסלסול במילה החופשית התארך או נקטע. שים לב לחלוקת ההברות.",
+            "pitch": "תבנית הגובה של הטעם עדיין אינה מדויקת במילה שבחרת. נסה לשיר שוב.",
+        }
+    else:
+        good_hints = {
+            "direction": "שים לב לכיוון העליות והירידות במהלך הסלסול.",
+            "range": "הדגש מעט יותר את המרווחים בין הצליל הגבוה לנמוך.",
+            "alignment": "הקפד להשלים את סיום הטעם בקצב יציב.",
+            "pitch": "כדאי לדייק מעט יותר בגובה הצלילים מול החזן.",
+        }
+        retry_messages = {
+            "direction": "כיוון המנגינה הפוך או שונה מהטעם. האזן שוב לעליות ולירידות של החזן.",
+            "range": "השירה שטוחה מדי או חסרת מנעד. נסה להדגיש את הגבהים והירידות של הטעם.",
+            "alignment": "הטעם לא הושלם או שהתזמון אינו תואם את המבנה. שים לב לפתיחה ולסיום של החזן.",
+            "pitch": "גובה הצלילים אינו תואם את הטעם המרוקאי. האזן שוב לחזן ונסה לשיר אחריו במדויק.",
+        }
+        retry_hints = {
+            "direction": "התחל והמשך באותו כיוון עלייה וירידה כמו בחזן.",
+            "range": "הרחב מעט את ההבדל בין הצלילים הגבוהים לנמוכים.",
+            "alignment": "שמור על קצב אחיד והשלם את סיום הטעם במלואו.",
+            "pitch": "האזן לצליל הפתיחה של החזן וכוון אליו לפני המשך השירה.",
+        }
 
     if overall_score >= threshold:
         if max_raw >= 5.0 and dominant in good_hints:
@@ -299,13 +369,26 @@ def match_pitch_contours(
     reference_tonic_f0: float | None = None,
     pass_threshold: float = DEFAULT_SCORING_CONFIG.pass_threshold,
     config: ScoringConfig = DEFAULT_SCORING_CONFIG,
+    challenge_mode: ChallengeMode = "guided",
+    trope_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Compares user and reference semitone contours using DTW, shape penalties, and tiered feedback.
     """
+    effective_config = config
+    if challenge_mode == "free_word":
+        effective_config = replace(
+            config,
+            min_voiced_frames=max(15, config.min_voiced_frames),
+            min_relative_voiced_ratio=None,
+            max_warp_penalty=min(12.0, config.max_warp_penalty),
+            apply_shape_penalties=True,
+        )
+
     threshold = (
-        config.pass_threshold
-        if config is not DEFAULT_SCORING_CONFIG and pass_threshold == DEFAULT_SCORING_CONFIG.pass_threshold
+        effective_config.pass_threshold
+        if effective_config is not DEFAULT_SCORING_CONFIG
+        and pass_threshold == DEFAULT_SCORING_CONFIG.pass_threshold
         else pass_threshold
     )
 
@@ -317,15 +400,18 @@ def match_pitch_contours(
     user_voiced = [p["semitoneRel"] for p in user_points if p.get("isVoiced", True)]
     ref_voiced = [p["semitoneRel"] for p in reference_points if p.get("isVoiced", True)]
 
-    if len(user_voiced) < config.min_voiced_frames or len(ref_voiced) == 0:
-        return _insufficient_voice_result(
+    if len(user_voiced) < effective_config.min_voiced_frames or len(ref_voiced) == 0:
+        insufficient = _insufficient_voice_result(
             "לא זוהה קול ברור או מספק. נסה לשיר את הטעם במלואו קרוב יותר למיקרופון."
         )
+        if challenge_mode == "free_word":
+            insufficient["challengeMode"] = "free_word"
+        return insufficient
 
     if (
-        config.min_relative_voiced_ratio is not None
-        and len(ref_voiced) >= config.min_ref_for_relative_ratio
-        and len(user_voiced) < len(ref_voiced) * config.min_relative_voiced_ratio
+        effective_config.min_relative_voiced_ratio is not None
+        and len(ref_voiced) >= effective_config.min_ref_for_relative_ratio
+        and len(user_voiced) < len(ref_voiced) * effective_config.min_relative_voiced_ratio
     ):
         return _insufficient_voice_result(
             "ההקלטה קצרה מדי או לא ברורה. נסה לשיר את הטעם במלואו."
@@ -344,13 +430,13 @@ def match_pitch_contours(
         else np.asarray(ref_voiced, dtype=np.float32)
     )
 
-    user_arr = downsample_contour(user_smoothed, config.max_dtw_frames)
-    ref_arr = downsample_contour(ref_smoothed, config.max_dtw_frames)
+    user_arr = downsample_contour(user_smoothed, effective_config.max_dtw_frames)
+    ref_arr = downsample_contour(ref_smoothed, effective_config.max_dtw_frames)
 
     normalized_distance, best_path, best_shift = _coarse_to_fine_dtw(
         user_arr.reshape(-1, 1),
         ref_arr.reshape(-1, 1),
-        config,
+        effective_config,
     )
 
     pitch_accuracy = pitch_accuracy_from_distance(normalized_distance)
@@ -394,7 +480,7 @@ def match_pitch_contours(
         ref_arr,
         best_path,
         normalized_distance,
-        config,
+        effective_config,
     )
     total_shape_penalty = (
         raw_penalties["direction"] + raw_penalties["range"] + raw_penalties["warp"]
@@ -410,10 +496,12 @@ def match_pitch_contours(
         user_range,
         ref_range,
         threshold,
-        config,
+        effective_config,
+        challenge_mode=challenge_mode,
+        trope_id=trope_id,
     )
 
-    return {
+    payload: Dict[str, Any] = {
         "dtwDistance": round(float(normalized_distance), 3),
         "accuracyScore": overall_score,
         "rawDtwScore": raw_dtw_score,
@@ -429,6 +517,9 @@ def match_pitch_contours(
         "matchedVariantId": None,
         "feedbackHebrew": feedback,
     }
+    if challenge_mode == "free_word":
+        payload["challengeMode"] = "free_word"
+    return payload
 
 
 def _unpack_variant(
@@ -452,6 +543,8 @@ def match_pitch_against_variants(
     default_reference_tonic_f0: float | None = None,
     pass_threshold: float = DEFAULT_SCORING_CONFIG.pass_threshold,
     config: ScoringConfig = DEFAULT_SCORING_CONFIG,
+    challenge_mode: ChallengeMode = "guided",
+    trope_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Evaluate user points against multiple approved variants and return the best score."""
     threshold = (
@@ -471,6 +564,8 @@ def match_pitch_against_variants(
             reference_tonic_f0=ref_tonic,
             pass_threshold=threshold,
             config=config,
+            challenge_mode=challenge_mode,
+            trope_id=trope_id,
         )
         candidate["matchedVariantIndex"] = index
         candidate["matchedVariantId"] = variant_id
@@ -484,6 +579,8 @@ def match_pitch_against_variants(
             reference_tonic_f0=default_reference_tonic_f0,
             pass_threshold=threshold,
             config=config,
+            challenge_mode=challenge_mode,
+            trope_id=trope_id,
         )
 
     return max(
@@ -498,10 +595,12 @@ def match_pitch_against_variants(
 
 
 __all__ = [
+    "ChallengeMode",
     "DTWResult",
     "ScoringConfig",
     "DEFAULT_SCORING_CONFIG",
     "LEGACY_V1_CONFIG",
+    "is_short_trope",
     "pitch_accuracy_from_distance",
     "timing_accuracy_from_ratio",
     "downsample_contour",

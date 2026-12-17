@@ -114,4 +114,69 @@ describe('TaamimService', () => {
       );
     });
   });
+
+  describe('getFreeWordChallengeTropes', () => {
+    it('returns scorable tropes with NFC Hebrew names, short-trope flags, and multi-variant detection', async () => {
+      prisma.referenceRecording = {
+        findMany: jest.fn().mockResolvedValue([{ taamId: 'seed-taam-revia' }]),
+      };
+      prisma.taam.findMany.mockResolvedValue([
+        {
+          id: 'seed-taam-maarich',
+          nameHebrew: 'מאריך',
+          nameEnglish: 'Maarich',
+          orderIndex: 1,
+          isActive: true,
+          taamSound: {
+            id: 'taam-sound-maarich',
+            audioUrl: '/audio/reference-recordings/taam-sound-maarich/file',
+            durationMs: 950,
+            pitchDataJson: '[]',
+          },
+          recordings: [{ id: 'sample-1' }, { id: 'sample-2' }],
+        },
+        {
+          id: 'seed-taam-revia',
+          nameHebrew: 'רביע',
+          nameEnglish: 'Revia',
+          orderIndex: 2,
+          isActive: true,
+          taamSound: null,
+          recordings: [],
+        },
+        {
+          id: 'seed-taam-unscorable',
+          nameHebrew: 'שלשלת',
+          nameEnglish: 'Shalshelet',
+          orderIndex: 3,
+          isActive: true,
+          taamSound: null,
+          recordings: [],
+        },
+      ]);
+
+      const tropes = await service.getFreeWordChallengeTropes();
+
+      expect(tropes).toHaveLength(2);
+      expect(tropes[0]).toEqual(
+        expect.objectContaining({
+          tropeId: 'seed-taam-maarich',
+          nameHebrew: 'מאריך',
+          referenceRecordingId: 'taam-sound-maarich',
+          recommendedSyllables: '2–4 הברות',
+          isShortTrope: true,
+          hasMultiVariantReference: true,
+        }),
+      );
+      expect(tropes[1]).toEqual(
+        expect.objectContaining({
+          tropeId: 'seed-taam-revia',
+          nameHebrew: 'רביע',
+          referenceRecordingId: null,
+          isShortTrope: false,
+          hasMultiVariantReference: true,
+        }),
+      );
+    });
+  });
 });

@@ -41,6 +41,7 @@ export const API_ENDPOINTS = {
   },
   taamim: {
     list: `${API_BASE_URL}/taamim`,
+    freeWordChallenge: `${API_BASE_URL}/taamim/free-word-challenge`,
   },
   audio: {
     evaluate: `${API_BASE_URL}/audio/evaluate`,

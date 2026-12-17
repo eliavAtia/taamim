@@ -43,6 +43,14 @@ export class AudioController {
       throw new BadRequestException('חובה לצרף הקלטת קול');
     }
 
+    if (body.challengeMode || body.tropeId || body.customWordHebrew) {
+      return this.audioService.evaluateRecording(body.userId, body.referenceRecordingId, audioFile, {
+        challengeMode: body.challengeMode,
+        tropeId: body.tropeId,
+        customWordHebrew: body.customWordHebrew,
+      });
+    }
+
     return this.audioService.evaluateRecording(body.userId, body.referenceRecordingId, audioFile);
   }
 

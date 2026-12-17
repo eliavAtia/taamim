@@ -447,6 +447,77 @@ describe('AudioService', () => {
       expect(spy).toHaveBeenCalledWith('u1', 'r1', validAudioFile);
       expect(res.feedbackTier).toBe('excellent');
     });
+
+    it('forwards challengeMode=free_word and tropeId to Python score-attempt and controller', async () => {
+      const controller = new AudioController(service);
+      const spy = jest.spyOn(service, 'evaluateRecording').mockResolvedValueOnce({
+        attemptId: 'att-fw',
+        accuracyScore: 84,
+        pitchAccuracy: 86,
+        timingAccuracy: 90,
+        isPassed: true,
+        feedbackHebrew: 'מצוין!',
+        xpEarned: 17,
+        challengeMode: 'free_word',
+        feedbackTier: 'excellent',
+        userContour: { points: [], tonicF0Hz: 210, durationMs: 1100 },
+      });
+
+      const controllerRes = await controller.evaluateAttempt(validAudioFile, {
+        userId: 'u1',
+        tropeId: 'seed-taam-zaqef-qaton',
+        challengeMode: 'free_word',
+        customWordHebrew: 'אליאב',
+      });
+
+      expect(spy).toHaveBeenCalledWith('u1', undefined, validAudioFile, {
+        challengeMode: 'free_word',
+        tropeId: 'seed-taam-zaqef-qaton',
+        customWordHebrew: 'אליאב',
+      });
+      expect(controllerRes.challengeMode).toBe('free_word');
+      spy.mockRestore();
+
+      mockedAxios.post
+        .mockResolvedValueOnce({
+          data: {
+            tonicF0Hz: 210,
+            durationMs: 1150,
+            points: [{ timestampMs: 0, f0Hz: 210, semitoneRel: 0, isVoiced: true }],
+          },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            dtwDistance: 0.45,
+            accuracyScore: 82,
+            rawDtwScore: 86,
+            pitchAccuracy: 88,
+            timingAccuracy: 90,
+            isPassed: true,
+            feedbackTier: 'excellent',
+            challengeMode: 'free_word',
+            feedbackHebrew: 'מצוין!',
+          },
+        });
+
+      const result = await service.evaluateRecording('u1', undefined, validAudioFile, {
+        challengeMode: 'free_word',
+        tropeId: 'seed-taam-zaqef-qaton',
+        customWordHebrew: 'אליאב',
+      });
+
+      expect(mockedAxios.post).toHaveBeenNthCalledWith(
+        2,
+        'http://audio-engine.test:8000/api/v1/score-attempt',
+        expect.objectContaining({
+          tropeId: 'seed-taam-zaqef-qaton',
+          challengeMode: 'free_word',
+          wordHebrew: 'אליאב',
+        }),
+      );
+      expect(result.challengeMode).toBe('free_word');
+      expect(result.isPassed).toBe(true);
+    });
   });
 
   describe('getReferenceAudio', () => {

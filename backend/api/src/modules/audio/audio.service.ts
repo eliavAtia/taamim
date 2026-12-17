@@ -6,13 +6,19 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import FormData = require('form-data');
-import { AttemptEvaluationResponse } from '@taamim/shared-types';
+import { AttemptEvaluationResponse, ChallengeMode } from '@taamim/shared-types';
 import {
   buildScoringRequestPayload,
   extractAdditiveScoreMetadata,
   parsePitchData,
   SiblingReferenceRecord,
 } from './dto/evaluate-attempt.dto';
+
+export interface EvaluateRecordingOptions {
+  challengeMode?: ChallengeMode;
+  tropeId?: string;
+  customWordHebrew?: string;
+}
 
 interface UploadedAudioFile {
   buffer: Buffer;
@@ -53,8 +59,10 @@ export class AudioService {
     userId: string | undefined,
     referenceRecordingId: string | undefined,
     audioFile: UploadedAudioFile,
+    options?: EvaluateRecordingOptions,
   ) {
-    if (!userId || !referenceRecordingId) {
+    const isFreeWordWithTrope = options?.challengeMode === 'free_word' && Boolean(options?.tropeId);
+    if (!userId || (!referenceRecordingId && !isFreeWordWithTrope)) {
       throw new BadRequestException('חסרים מזהה משתמש או מזהה הקלטת ייחוס');
     }
 
@@ -98,7 +106,7 @@ export class AudioService {
       throw new BadRequestException(`לא ניתן היה לעבד את ההקלטה: ${detail}`);
     }
 
-    return this.evaluateAttempt(userId, referenceRecordingId, userPitchData);
+    return this.evaluateAttempt(userId, referenceRecordingId ?? '', userPitchData, options);
   }
 
   async getReferenceAudio(referenceRecordingId: string): Promise<ResolvedReferenceAudio> {
@@ -181,39 +189,70 @@ export class AudioService {
     userId: string,
     referenceRecordingId: string,
     userPitchData: any,
+    options?: EvaluateRecordingOptions,
   ): Promise<AttemptEvaluationResponse> {
-    const reference = await this.prisma.referenceRecording.findUnique({
-      where: { id: referenceRecordingId },
-      include: { taam: true, cantor: true },
-    });
+    const isFreeWord = options?.challengeMode === 'free_word';
+    let reference: any = referenceRecordingId
+      ? await this.prisma.referenceRecording.findUnique({
+          where: { id: referenceRecordingId },
+          include: { taam: true, cantor: true },
+        })
+      : null;
 
-    if (!reference) {
+    if (!reference && isFreeWord && options?.tropeId && typeof (this.prisma as any)?.taam?.findUnique === 'function') {
+      const taamRecord = await (this.prisma as any).taam.findUnique({
+        where: { id: options.tropeId },
+        include: { taamSound: true },
+      });
+      if (taamRecord?.taamSound) {
+        reference = {
+          ...taamRecord.taamSound,
+          taamId: taamRecord.id,
+          taam: taamRecord,
+        };
+      }
+    }
+
+    if (!reference && !(isFreeWord && options?.tropeId)) {
       throw new NotFoundException('הקלטת החזן לא נמצאה');
     }
 
     // Call Python FastAPI DSP engine
     try {
-      const referenceContour = parsePitchData(reference.pitchDataJson);
-      let siblingVariants: SiblingReferenceRecord[] = [];
-      if (reference.taamId && typeof (this.prisma.referenceRecording as any)?.findMany === 'function') {
-        siblingVariants = await (this.prisma.referenceRecording as any).findMany({
-          where: {
-            taamId: reference.taamId,
-            isVerified: true,
-            recordingType: 'TAAM_VARIANT',
-            id: { not: reference.id },
-          },
-        });
-      }
+      const resolvedTropeId = reference?.taamId ?? options?.tropeId;
+      let scoringPayload: Record<string, any>;
 
-      const scoringPayload = buildScoringRequestPayload(
-        userPitchData,
-        referenceContour,
-        reference.id,
-        reference.tonicF0,
-        siblingVariants,
-        reference.taamId,
-      );
+      if (reference) {
+        const referenceContour = parsePitchData(reference.pitchDataJson);
+        let siblingVariants: SiblingReferenceRecord[] = [];
+        if (resolvedTropeId && typeof (this.prisma.referenceRecording as any)?.findMany === 'function') {
+          siblingVariants = await (this.prisma.referenceRecording as any).findMany({
+            where: {
+              taamId: resolvedTropeId,
+              isVerified: true,
+              recordingType: 'TAAM_VARIANT',
+              id: { not: reference.id },
+            },
+          });
+        }
+
+        scoringPayload = buildScoringRequestPayload(
+          userPitchData,
+          referenceContour,
+          reference.id,
+          reference.tonicF0,
+          siblingVariants,
+          resolvedTropeId,
+          options?.challengeMode,
+        );
+      } else {
+        scoringPayload = {
+          userContour: userPitchData,
+          tropeId: resolvedTropeId,
+          challengeMode: options?.challengeMode ?? 'free_word',
+          ...(options?.customWordHebrew ? { wordHebrew: options.customWordHebrew } : {}),
+        };
+      }
 
       const response = await axios.post(`${this.audioEngineUrl}/api/v1/score-attempt`, scoringPayload);
 
@@ -226,6 +265,9 @@ export class AudioService {
         feedbackHebrew,
       } = response.data;
       const additiveMetadata = extractAdditiveScoreMetadata(response.data);
+      if (options?.challengeMode && !additiveMetadata.challengeMode) {
+        additiveMetadata.challengeMode = options.challengeMode;
+      }
 
       const xpEarned = isPassed ? Math.round(accuracyScore / 5) : 5;
 
@@ -242,24 +284,28 @@ export class AudioService {
         // Non-fatal if user is a guest or temporary session
       }
 
-      // Save user attempt in DB
-      const attempt = await this.prisma.userPracticeAttempt.create({
-        data: {
-          userId,
-          referenceRecordingId,
-          userTonicF0: userPitchData.tonicF0Hz || 0,
-          dtwDistance,
-          accuracyScore,
-          pitchAccuracy,
-          timingAccuracy,
-          isPassed,
-          feedbackJson: JSON.stringify({ feedbackHebrew, ...additiveMetadata }),
-          xpEarned,
-        },
-      });
+      // Save user attempt in DB when backed by a persisted reference recording
+      let attemptId = `free-word-${Date.now()}`;
+      if (reference?.id) {
+        const attempt = await this.prisma.userPracticeAttempt.create({
+          data: {
+            userId,
+            referenceRecordingId: reference.id,
+            userTonicF0: userPitchData.tonicF0Hz || 0,
+            dtwDistance,
+            accuracyScore,
+            pitchAccuracy,
+            timingAccuracy,
+            isPassed,
+            feedbackJson: JSON.stringify({ feedbackHebrew, ...additiveMetadata }),
+            xpEarned,
+          },
+        });
+        attemptId = attempt.id;
+      }
 
       return {
-        attemptId: attempt.id,
+        attemptId,
         accuracyScore,
         pitchAccuracy,
         timingAccuracy,

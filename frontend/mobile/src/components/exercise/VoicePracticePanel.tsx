@@ -23,6 +23,7 @@ import {
   useAudioRecorder,
 } from 'expo-audio';
 import {
+  ChallengeMode,
   FeedbackTier,
   PrimaryScoringIssue,
   ScoringPenalties,
@@ -106,6 +107,9 @@ export function resolveCoachingHintHebrew(
 export interface VoicePracticePanelProps {
   userId?: string;
   referenceRecordingId?: string;
+  tropeId?: string;
+  challengeMode?: ChallengeMode;
+  customWordHebrew?: string;
   referencePoints?: ReferencePoint[];
   durationMs?: number;
   onEvaluated?: (result: EvaluationResult) => void;
@@ -122,6 +126,9 @@ type EvaluationPhase = 'idle' | 'recording' | 'uploading' | 'success' | 'error';
 export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   userId,
   referenceRecordingId,
+  tropeId,
+  challengeMode,
+  customWordHebrew,
   referencePoints,
   durationMs = 2000,
   onEvaluated,
@@ -167,7 +174,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     setResult(null);
     setErrorMessage(null);
     setElapsedSec(0);
-  }, [referenceRecordingId]);
+  }, [referenceRecordingId, tropeId]);
 
   const submitEvaluationForm = async (formData: FormData) => {
     try {
@@ -195,14 +202,32 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     }
   };
 
+  const canEvaluate = Boolean(referenceRecordingId) || (challengeMode === 'free_word' && Boolean(tropeId));
+
+  const appendEvaluationMetadata = (formData: FormData) => {
+    formData.append('userId', effectiveUserId);
+    if (referenceRecordingId) {
+      formData.append('referenceRecordingId', referenceRecordingId);
+    }
+    if (challengeMode) {
+      formData.append('challengeMode', challengeMode);
+    }
+    if (tropeId) {
+      formData.append('tropeId', tropeId);
+    }
+    const cleanWord = customWordHebrew?.trim();
+    if (cleanWord) {
+      formData.append('customWordHebrew', cleanWord);
+    }
+  };
+
   const uploadWebBlob = async (blob: Blob) => {
     if (!blob.size) throw new Error('Empty recording');
     setRecordingUri(URL.createObjectURL(blob));
-    if (calibration || !referenceRecordingId) { setPhase('success'); return; }
+    if (calibration || !canEvaluate) { setPhase('success'); return; }
 
     const formData = new FormData();
-    formData.append('userId', effectiveUserId);
-    formData.append('referenceRecordingId', referenceRecordingId);
+    appendEvaluationMetadata(formData);
     formData.append('audioFile', blob, blob.type.includes('mp4') ? 'user-attempt.m4a' : 'user-attempt.webm');
     await submitEvaluationForm(formData);
   };
@@ -320,11 +345,10 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
       return;
     }
     setRecordingUri(uri);
-    if (calibration || !referenceRecordingId) { setPhase('success'); return; }
+    if (calibration || !canEvaluate) { setPhase('success'); return; }
 
     const formData = new FormData();
-    formData.append('userId', effectiveUserId);
-    formData.append('referenceRecordingId', referenceRecordingId);
+    appendEvaluationMetadata(formData);
     formData.append('audioFile', {
       uri,
       name: 'user-attempt.m4a',
