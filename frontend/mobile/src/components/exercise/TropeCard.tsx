@@ -35,7 +35,7 @@ interface TropeCardProps {
   style?: ViewStyle;
 }
 
-export const TropeCard: React.FC<TropeCardProps> = ({
+export const TropeCard: React.FC<TropeCardProps> = React.memo(({
   name,
   accessibilityLabel = name,
   sign,
@@ -184,7 +184,14 @@ export const TropeCard: React.FC<TropeCardProps> = ({
             <Text style={[styles.signText, size === 'sm' && styles.signTextSm, size === 'lg' && styles.signTextLg]}>
               {displaySign}
             </Text>
-          ) : null}
+          ) : (
+            <Text
+              testID="trope-symbol-fallback"
+              style={[styles.signText, size === 'sm' && styles.signTextSm, size === 'lg' && styles.signTextLg]}
+            >
+              {'\u25CC\u05A5'}
+            </Text>
+          )}
         </View>
       )}
 
@@ -203,7 +210,7 @@ export const TropeCard: React.FC<TropeCardProps> = ({
       )}
     </TouchableOpacity>
   );
-};
+});
 
 const fontRegular = theme.typography.fonts.regular;
 

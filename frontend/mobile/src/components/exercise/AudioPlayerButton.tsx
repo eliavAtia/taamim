@@ -6,8 +6,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { API_BASE_URL } from '../../config/api';
 import { theme } from '../../theme';
+import {
+  acquirePreloadedWebAudio,
+  prefetchAudioUrls,
+  resolveAudioUrl,
+} from '../../utils/audioPrefetcher';
+
+export { resolveAudioUrl };
 
 interface AudioPlayerButtonProps {
   audioUrl?: string;          // נתיב או כתובת ה-URL של הקובץ מהשרת
@@ -16,22 +22,6 @@ interface AudioPlayerButtonProps {
   label?: string;
   playbackGroup?: { stopCurrent?: () => void };
 }
-
-/**
- * פונקציית עזר להמרת נתיב יחסי לכתובת מלאה:
- * אם הנתיב הוא יחסי (למשל: /audio/reference-recordings/...),
- * היא משרשרת אליו את כתובת השרת (API_BASE_URL) לקבלת URL מלא שניתן לניגון.
- */
-export const resolveAudioUrl = (audioUrl: string): string => {
-  const fullUrl = /^(https?:\/\/|blob:|file:|content:)/i.test(audioUrl)
-    ? audioUrl
-    : `${API_BASE_URL}${audioUrl.startsWith('/') ? '' : '/'}${audioUrl}`;
-
-  if (/\/audio\/reference-recordings\/[^/]+\/file$/i.test(fullUrl)) {
-    return `${fullUrl}.mp3`;
-  }
-  return fullUrl;
-};
 
 export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
   audioUrl,
@@ -54,8 +44,22 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
     let mounted = true;
     void AccessibilityInfo.isReduceMotionEnabled?.().then((value) => { if (mounted) setReduceMotion(value); });
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => { mounted = false; subscription?.remove(); webAudio.current?.pause(); };
+    return () => {
+      mounted = false;
+      subscription?.remove();
+      if (webAudio.current) {
+        webAudio.current.pause();
+        webAudio.current.onended = null;
+        webAudio.current.onerror = null;
+      }
+    };
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && source) {
+      prefetchAudioUrls([source]);
+    }
+  }, [source]);
 
   useEffect(() => () => {
     if (playbackGroup?.stopCurrent === ownStop.current && playbackGroup) playbackGroup.stopCurrent = undefined;
@@ -96,7 +100,10 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
     if (active) return;
     setError(false);
     const stopPlayback = () => {
-      webAudio.current?.pause();
+      if (webAudio.current) {
+        webAudio.current.pause();
+        try { webAudio.current.currentTime = 0; } catch {}
+      }
       if (Platform.OS !== 'web') player.pause();
       setLocalPlaying(false);
     };
@@ -108,11 +115,11 @@ export const AudioPlayerButton: React.FC<AudioPlayerButtonProps> = ({
 
     onPress?.();
 
-    // 1. השמעה בסביבת Web
+    // 1. השמעה בסביבת Web (שימוש חוזר באלמנט שנטען מראש)
     if (Platform.OS === 'web' && source && typeof window !== 'undefined' && 'Audio' in window) {
       setLocalPlaying(true);
       try {
-        const audio = new (window as any).Audio(source);
+        const audio = acquirePreloadedWebAudio(source) ?? new (window as any).Audio(source);
         webAudio.current = audio;
         audio.onended = () => setLocalPlaying(false);
         audio.onerror = () => { setLocalPlaying(false); setError(true); };

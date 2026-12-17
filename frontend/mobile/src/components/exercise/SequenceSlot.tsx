@@ -30,7 +30,7 @@ interface SequenceSlotProps {
   style?: ViewStyle;
 }
 
-export const SequenceSlot: React.FC<SequenceSlotProps> = ({
+export const SequenceSlot: React.FC<SequenceSlotProps> = React.memo(({
   label,
   sign,
   symbolImage,
@@ -129,7 +129,7 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = ({
       )}
     </TouchableOpacity>
   );
-};
+});
 
 const fontRegular = theme.typography.fonts.regular;
 

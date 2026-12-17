@@ -1,7 +1,10 @@
-import React, { useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { theme } from '../../theme';
 import { useLessonTypography } from '../../theme/useLessonTypography';
+import { getTropeAssets } from '../../constants/tropeAssets';
+import { prefetchAudioUrls } from '../../utils/audioPrefetcher';
+import { getTropeSign } from '../../utils/lessonBuilder';
 import type { ContrastRound } from '../../utils/tropeContrast';
 import { HebrewVerseText } from '../HebrewVerseText';
 import { AudioPlayerButton } from './AudioPlayerButton';
@@ -20,6 +23,10 @@ export function TropeContrastGame({ round, selected, status, onSelect }: Props) 
   const { heading, body } = useLessonTypography();
   const playbackGroup = useRef<{ stopCurrent?: () => void }>({});
   const showAnswer = status === 'correct' || status === 'wrong';
+
+  useEffect(() => {
+    prefetchAudioUrls(round.clips.map((clip) => clip.audioUrl));
+  }, [round]);
 
   return (
     <View style={styles.game}>
@@ -45,12 +52,28 @@ export function TropeContrastGame({ round, selected, status, onSelect }: Props) 
                 <Text style={[styles.optionText, body]}>{isSelected ? `נבחרה ${labels[index]}` : `בחר ${labels[index]}`}</Text>
               </Pressable>
             </View>
-            {showAnswer && (
-              <View style={styles.answer}>
-                <HebrewVerseText>{clip.word}</HebrewVerseText>
-                <Text style={[styles.optionText, body]}>{clip.trope}</Text>
-              </View>
-            )}
+            {showAnswer && (() => {
+              const clipSymbol = getTropeAssets(clip.trope)?.symbol;
+              const fallbackSign = getTropeSign(clip.trope) || '\u25CC\u05A5';
+              return (
+                <View style={styles.answer}>
+                  <HebrewVerseText>{clip.word}</HebrewVerseText>
+                  <View style={styles.tropeBadge}>
+                    {clipSymbol ? (
+                      <Image
+                        testID="contrast-clip-symbol"
+                        source={clipSymbol}
+                        style={styles.tropeSymbol}
+                        resizeMode="contain"
+                      />
+                    ) : (
+                      <Text style={styles.tropeSign}>{fallbackSign}</Text>
+                    )}
+                    <Text style={[styles.optionText, body]}>{clip.trope}</Text>
+                  </View>
+                </View>
+              );
+            })()}
           </View>
         );
       })}
@@ -73,4 +96,17 @@ const styles = StyleSheet.create({
   option: { minHeight: 48, justifyContent: 'center', paddingHorizontal: theme.spacing.md },
   optionText: { ...theme.presets.text.body },
   answer: { alignItems: 'center', gap: theme.spacing.xs },
+  tropeBadge: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
+    borderRadius: theme.borderRadius.pill,
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+  },
+  tropeSymbol: { width: 24, height: 20 },
+  tropeSign: { fontSize: 18, color: theme.colors.primaryDark },
 });

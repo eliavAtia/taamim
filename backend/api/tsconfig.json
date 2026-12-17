@@ -9,6 +9,7 @@
     "allowSyntheticDefaultImports": true,
     "target": "ES2021",
     "sourceMap": true,
+    "rootDir": "./src",
     "outDir": "./dist",
     "incremental": true,
     "skipLibCheck": true,
@@ -19,10 +20,10 @@
     "noFallthroughCasesInSwitch": false,
     "paths": {
       "@taamim/shared-types": [
-        "../../packages/shared-types/src/index.ts"
+        "../../packages/shared-types/dist/index.d.ts"
       ],
       "@taamim/shared-types/*": [
-        "../../packages/shared-types/src/*"
+        "../../packages/shared-types/dist/*"
       ]
     }
   },

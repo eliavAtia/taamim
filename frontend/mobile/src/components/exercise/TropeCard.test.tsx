@@ -169,4 +169,43 @@ describe('TropeCard & TropeAssets', () => {
     expect(queryByTestId('trope-symbol-image')).toBeNull();
     expect(getByText(getTropeSign('מאריך'))).toBeTruthy();
   });
+
+  it('resolves instant inline base64 PNG symbol assets and Unicode signs for all curriculum, DB, and legacy alias names', () => {
+    const seededAndAliasNames = [
+      ...CURRICULUM_UNITS.flatMap((unit) => unit.tropes),
+      'מאריך',
+      'טרחא',
+      'תרחא',
+      'זקף קטון',
+      'שני גרישין',
+      'רביע',
+      'תלישא',
+      'תלשא',
+      'סוף פסוק',
+      'פסק',
+      'קדמא שופר מהופך',
+      'תרסא',
+      'דרגא תביר',
+      'מאריך טרחא אתנח',
+      'מאריך טרחא סוף פסוק',
+    ];
+
+    for (const tropeName of seededAndAliasNames) {
+      const assets = getTropeAssets(tropeName);
+      expect(assets).toBeDefined();
+      expect(assets?.symbol).toEqual({
+        uri: expect.stringMatching(/^data:image\/png;base64,/),
+      });
+      expect(getTropeSign(tropeName).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('never renders a blank card even for an unknown trope name in symbolOnly mode', async () => {
+    const { getByTestId, queryByText } = await render(
+      <TropeCard name="טעם לא מוכר" size="md" displayMode="symbolOnly" />,
+    );
+
+    expect(getByTestId('trope-symbol-fallback')).toBeTruthy();
+    expect(queryByText('טעם לא מוכר')).toBeNull();
+  });
 });

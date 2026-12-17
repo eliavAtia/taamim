@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { existsSync } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
@@ -21,15 +21,32 @@ interface UploadedAudioFile {
   size: number;
 }
 
+export interface ResolvedReferenceAudio {
+  filePath: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  mtimeMs: number;
+  etag: string;
+  cachedAt: number;
+}
+
+const REFERENCE_AUDIO_CACHE_TTL_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class AudioService {
   private audioEngineUrl: string;
+  private readonly referenceAudioCache = new Map<string, ResolvedReferenceAudio>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {
     this.audioEngineUrl = this.configService.get<string>('AUDIO_ENGINE_URL', 'http://localhost:8000');
+  }
+
+  clearReferenceAudioCache() {
+    this.referenceAudioCache.clear();
   }
 
   async evaluateRecording(
@@ -84,7 +101,16 @@ export class AudioService {
     return this.evaluateAttempt(userId, referenceRecordingId, userPitchData);
   }
 
-  async getReferenceAudio(referenceRecordingId: string) {
+  async getReferenceAudio(referenceRecordingId: string): Promise<ResolvedReferenceAudio> {
+    const cached = this.referenceAudioCache.get(referenceRecordingId);
+    if (
+      cached &&
+      Date.now() - cached.cachedAt < REFERENCE_AUDIO_CACHE_TTL_MS &&
+      existsSync(cached.filePath)
+    ) {
+      return cached;
+    }
+
     const reference = await this.prisma.referenceRecording.findUnique({
       where: { id: referenceRecordingId },
       select: { storagePath: true },
@@ -132,11 +158,20 @@ export class AudioService {
       '.mp3': 'audio/mpeg',
     };
 
-    return {
+    const fileStat = await stat(resolvedPath);
+    const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
+    const resolved: ResolvedReferenceAudio = {
       filePath: resolvedPath,
       fileName: path.basename(resolvedPath),
       contentType: contentTypes[extension] ?? 'application/octet-stream',
+      size: fileStat.size,
+      mtimeMs: fileStat.mtimeMs,
+      etag,
+      cachedAt: Date.now(),
     };
+
+    this.referenceAudioCache.set(referenceRecordingId, resolved);
+    return resolved;
   }
 
   /**

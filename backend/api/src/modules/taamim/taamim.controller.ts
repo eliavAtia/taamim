@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Res, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Header, Param, Res, NotFoundException } from '@nestjs/common';
 import { TaamimService } from './taamim.service';
 import type { Response } from 'express';
 import * as path from 'node:path';
@@ -9,6 +9,7 @@ export class TaamimController {
   constructor(private readonly taamimService: TaamimService) {}
 
   @Get()
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   async getAllTaamim() {
     return this.taamimService.getAllTaamim();
   }

@@ -467,5 +467,76 @@ describe('AudioService', () => {
         new BadRequestException('נתיב הקלטת הייחוס אינו תקין'),
       );
     });
+
+    it('caches resolved reference audio metadata and etag across repeated lookups', async () => {
+      prisma.referenceRecording.findUnique.mockResolvedValue({
+        storagePath: 'storage/reference-audio/maarich.ogg',
+      });
+
+      const first = await service.getReferenceAudio('taam-sound-maarich');
+      const second = await service.getReferenceAudio('taam-sound-maarich');
+
+      expect(prisma.referenceRecording.findUnique).toHaveBeenCalledTimes(1);
+      expect(second).toBe(first);
+      expect(first.etag).toMatch(/^W\/"[0-9a-f]+-[0-9a-f]+"$/);
+      expect(first.size).toBeGreaterThan(0);
+    });
+
+    it('sets Cache-Control, ETag, Accept-Ranges and supports 304 Not Modified in AudioController', async () => {
+      const controller = new AudioController(service);
+      jest.spyOn(service, 'getReferenceAudio').mockResolvedValue({
+        filePath: '/tmp/maarich.mp3',
+        fileName: 'maarich.mp3',
+        contentType: 'audio/mpeg',
+        size: 12345,
+        mtimeMs: 1700000000000,
+        etag: 'W/"3039-18bcfe56800"',
+        cachedAt: Date.now(),
+      });
+
+      const createMockResponse = () => {
+        const headers: Record<string, string> = {};
+        const end = jest.fn();
+        const status = jest.fn(() => ({ end }));
+        const sendFile = jest.fn();
+        return {
+          headers,
+          end,
+          status,
+          sendFile,
+          setHeader: jest.fn((name: string, value: string) => {
+            headers[name] = value;
+          }),
+        };
+      };
+
+      const missRes = createMockResponse();
+      await controller.getReferenceRecording(
+        'taam-sound-maarich',
+        { headers: {} } as any,
+        missRes as any,
+      );
+
+      expect(missRes.headers['Cache-Control']).toBe('public, max-age=86400, stale-while-revalidate=604800');
+      expect(missRes.headers['ETag']).toBe('W/"3039-18bcfe56800"');
+      expect(missRes.headers['Accept-Ranges']).toBe('bytes');
+      expect(missRes.sendFile).toHaveBeenCalledWith('/tmp/maarich.mp3', {
+        cacheControl: false,
+        etag: false,
+        acceptRanges: true,
+        lastModified: true,
+      });
+
+      const hitRes = createMockResponse();
+      await controller.getReferenceRecording(
+        'taam-sound-maarich',
+        { headers: { 'if-none-match': 'W/"3039-18bcfe56800"' } } as any,
+        hitRes as any,
+      );
+
+      expect(hitRes.status).toHaveBeenCalledWith(304);
+      expect(hitRes.end).toHaveBeenCalledTimes(1);
+      expect(hitRes.sendFile).not.toHaveBeenCalled();
+    });
   });
 });

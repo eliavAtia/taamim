@@ -1,14 +1,26 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
+const ALL_TAAMIM_CACHE_TTL_MS = 60 * 1000;
+
 @Injectable()
 export class TaamimService {
+  private allTaamimCache: { data: any[]; expiresAt: number } | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  clearCache() {
+    this.allTaamimCache = null;
+  }
 
   /**
    * Retrieves all Moroccan cantillation marks with Unicode NFC normalized strings
    */
   async getAllTaamim() {
+    if (this.allTaamimCache && Date.now() < this.allTaamimCache.expiresAt) {
+      return this.allTaamimCache.data;
+    }
+
     const taamim = await this.prisma.taam.findMany({
       where: { isActive: true },
       orderBy: { orderIndex: 'asc' },
@@ -25,10 +37,17 @@ export class TaamimService {
       },
     });
 
-    return taamim.map(({ recordings, ...taam }) => ({
+    const mapped = taamim.map(({ recordings, ...taam }) => ({
       ...taam,
       taamSamples: recordings,
     }));
+
+    this.allTaamimCache = {
+      data: mapped,
+      expiresAt: Date.now() + ALL_TAAMIM_CACHE_TTL_MS,
+    };
+
+    return mapped;
   }
 
   /**

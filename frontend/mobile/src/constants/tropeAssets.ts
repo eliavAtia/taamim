@@ -1,4 +1,5 @@
 import { ImageSourcePropType } from 'react-native';
+import { TROPE_SYMBOL_DATA_URIS, TropeSlug } from './tropeSymbolDataUris';
 
 export type HybridImageSource = ImageSourcePropType | string;
 
@@ -36,117 +37,117 @@ export function resolveHybridImageSource(
  * Local-First Registry of HD Trope Graphics (Moroccan Cantillation)
  * Standardized 28 trope categories with isolated symbols and full-word illustrations.
  */
-export const TROPE_ASSETS: Record<string, TropeAssetEntry> = {
+export const TROPE_ASSETS: Record<TropeSlug, TropeAssetEntry> = {
   'atnach': {
-    symbol: require('../../assets/tropes/atnach-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['atnach'] },
     word: require('../../assets/tropes/atnach-word.png'),
   },
   'azla': {
-    symbol: require('../../assets/tropes/azla-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['azla'] },
     word: require('../../assets/tropes/azla-word.png'),
   },
   'azla-gerish': {
-    symbol: require('../../assets/tropes/azla-gerish-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['azla-gerish'] },
     word: require('../../assets/tropes/azla-gerish-word.png'),
   },
   'darga': {
-    symbol: require('../../assets/tropes/darga-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['darga'] },
     word: require('../../assets/tropes/darga-word.png'),
   },
   'gerish': {
-    symbol: require('../../assets/tropes/gerish-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['gerish'] },
     word: require('../../assets/tropes/gerish-word.png'),
   },
   'kadma': {
-    symbol: require('../../assets/tropes/kadma-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['kadma'] },
     word: require('../../assets/tropes/kadma-word.png'),
   },
   'karnei-para': {
-    symbol: require('../../assets/tropes/karnei-para-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['karnei-para'] },
     word: require('../../assets/tropes/karnei-para-word.png'),
   },
   'maarich': {
-    symbol: require('../../assets/tropes/maarich-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['maarich'] },
     word: require('../../assets/tropes/maarich-word.png'),
   },
   'pasek': {
-    symbol: require('../../assets/tropes/pasek-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['pasek'] },
     word: require('../../assets/tropes/pasek-word.png'),
   },
   'pashta': {
-    symbol: require('../../assets/tropes/pashta-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['pashta'] },
     word: require('../../assets/tropes/pashta-word.png'),
   },
   'pazer-gadol': {
-    symbol: require('../../assets/tropes/pazer-gadol-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['pazer-gadol'] },
     word: require('../../assets/tropes/pazer-gadol-word.png'),
   },
   'revia': {
-    symbol: require('../../assets/tropes/revia-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['revia'] },
     word: require('../../assets/tropes/revia-word.png'),
   },
   'segolta': {
-    symbol: require('../../assets/tropes/segolta-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['segolta'] },
     word: require('../../assets/tropes/segolta-word.png'),
   },
   'shalshelet': {
-    symbol: require('../../assets/tropes/shalshelet-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['shalshelet'] },
     word: require('../../assets/tropes/shalshelet-word.png'),
   },
   'shnei-gerishin': {
-    symbol: require('../../assets/tropes/shnei-gerishin-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['shnei-gerishin'] },
     word: require('../../assets/tropes/shnei-gerishin-word.png'),
   },
   'shofar-holech': {
-    symbol: require('../../assets/tropes/shofar-holech-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['shofar-holech'] },
     word: require('../../assets/tropes/shofar-holech-word.png'),
   },
   'shofar-mehupach': {
-    symbol: require('../../assets/tropes/shofar-mehupach-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['shofar-mehupach'] },
     word: require('../../assets/tropes/shofar-mehupach-word.png'),
   },
   'sof-pasuk': {
-    symbol: require('../../assets/tropes/sof-pasuk-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['sof-pasuk'] },
     word: require('../../assets/tropes/sof-pasuk-word.png'),
   },
   'talsha': {
-    symbol: require('../../assets/tropes/talsha-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['talsha'] },
     word: require('../../assets/tropes/talsha-word.png'),
   },
   'tarha': {
-    symbol: require('../../assets/tropes/tarha-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['tarha'] },
     word: require('../../assets/tropes/tarha-word.png'),
   },
   'tevir': {
-    symbol: require('../../assets/tropes/tevir-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['tevir'] },
     word: require('../../assets/tropes/tevir-word.png'),
   },
   'trei-kadmin': {
-    symbol: require('../../assets/tropes/trei-kadmin-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['trei-kadmin'] },
     word: require('../../assets/tropes/trei-kadmin-word.png'),
   },
   'trei-taamei': {
-    symbol: require('../../assets/tropes/trei-taamei-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['trei-taamei'] },
     word: require('../../assets/tropes/trei-taamei-word.png'),
   },
   'yerach-ben-yomo': {
-    symbol: require('../../assets/tropes/yerach-ben-yomo-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['yerach-ben-yomo'] },
     word: require('../../assets/tropes/yerach-ben-yomo-word.png'),
   },
   'yetiv': {
-    symbol: require('../../assets/tropes/yetiv-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['yetiv'] },
     word: require('../../assets/tropes/yetiv-word.png'),
   },
   'zakef-gadol': {
-    symbol: require('../../assets/tropes/zakef-gadol-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['zakef-gadol'] },
     word: require('../../assets/tropes/zakef-gadol-word.png'),
   },
   'zakef-katan': {
-    symbol: require('../../assets/tropes/zakef-katan-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['zakef-katan'] },
     word: require('../../assets/tropes/zakef-katan-word.png'),
   },
   'zarqa': {
-    symbol: require('../../assets/tropes/zarqa-symbol.png'),
+    symbol: { uri: TROPE_SYMBOL_DATA_URIS['zarqa'] },
     word: require('../../assets/tropes/zarqa-word.png'),
   },
 };
@@ -161,17 +162,24 @@ function cleanHebrew(str: string): string {
 /**
  * Maps Hebrew trope names or aliases to asset slug
  */
-const HEBREW_NAME_TO_SLUG: Record<string, string> = {
+const HEBREW_NAME_TO_SLUG: Record<string, TropeSlug> = {
   'מאריך': 'maarich',
   'מארך': 'maarich',
+  'מירכא': 'maarich',
   'טרחא': 'tarha',
+  'תרחא': 'tarha',
+  'טפחא': 'tarha',
   'אתנח': 'atnach',
   'אתנחתא': 'atnach',
   'סוף פסוק': 'sof-pasuk',
   'שופר מהפך': 'shofar-mehupach',
+  'שופר מהופך': 'shofar-mehupach',
   'מהפך': 'shofar-mehupach',
+  'קדמא': 'kadma',
+  'קדמא שופר מהופך': 'shofar-mehupach',
   'פשטא': 'pashta',
   'זקף קטן': 'zakef-katan',
+  'זקף קטון': 'zakef-katan',
   'זקף גדול': 'zakef-gadol',
   'יתיב': 'yetiv',
   'תרי קדמין': 'trei-kadmin',
@@ -182,15 +190,21 @@ const HEBREW_NAME_TO_SLUG: Record<string, string> = {
   'רביעי': 'revia',
   'דרגא': 'darga',
   'תביר': 'tevir',
+  'דרגא תביר': 'tevir',
   'אזלא גריש': 'azla-gerish',
   'אזלא': 'azla',
   'קדמא ואזלא': 'azla',
   'גרש': 'gerish',
   'גריש': 'gerish',
+  'תרסא': 'gerish',
   'שני גרשיים': 'shnei-gerishin',
+  'שני גרישין': 'shnei-gerishin',
+  'גרישין': 'shnei-gerishin',
   'גרשיים': 'shnei-gerishin',
   'תלשא': 'talsha',
   'תלישא': 'talsha',
+  'תלישא גדולה': 'talsha',
+  'תלישא קטנה': 'talsha',
   'תרי טעמי': 'trei-taamei',
   'זרקא': 'zarqa',
   'סגולתא': 'segolta',
@@ -198,9 +212,14 @@ const HEBREW_NAME_TO_SLUG: Record<string, string> = {
   'פזר גדול': 'pazer-gadol',
   'פזר': 'pazer-gadol',
   'פסיק': 'pasek',
+  'פסק': 'pasek',
   'שלשלת': 'shalshelet',
   'קרני פרה': 'karnei-para',
   'ירח בן יומו': 'yerach-ben-yomo',
+  'מאריך טרחא אתנח': 'atnach',
+  'מאריך תרחא אתנח': 'atnach',
+  'מאריך טרחא סוף פסוק': 'sof-pasuk',
+  'מאריך תרחא סוף פסוק': 'sof-pasuk',
 };
 
 /**
@@ -210,14 +229,14 @@ export function getTropeAssets(nameOrSlug?: string): TropeAssetEntry | undefined
   if (!nameOrSlug) return undefined;
 
   // Direct slug match
-  if (TROPE_ASSETS[nameOrSlug]) {
-    return TROPE_ASSETS[nameOrSlug];
+  if (nameOrSlug in TROPE_ASSETS) {
+    return TROPE_ASSETS[nameOrSlug as TropeSlug];
   }
 
   // Lowercase & dashed match
   const normalizedSlug = nameOrSlug.toLowerCase().replace(/\s+/g, '-');
-  if (TROPE_ASSETS[normalizedSlug]) {
-    return TROPE_ASSETS[normalizedSlug];
+  if (normalizedSlug in TROPE_ASSETS) {
+    return TROPE_ASSETS[normalizedSlug as TropeSlug];
   }
 
   // Clean Hebrew lookup
@@ -228,5 +247,9 @@ export function getTropeAssets(nameOrSlug?: string): TropeAssetEntry | undefined
   }
 
   return undefined;
+}
+
+export function getAllSupportedTropeSlugs(): TropeSlug[] {
+  return Object.keys(TROPE_ASSETS) as TropeSlug[];
 }
 

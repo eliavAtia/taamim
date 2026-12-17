@@ -8,6 +8,8 @@ import { useAuth } from '../context/AuthContext';
 import { PathIcon, PathIconName } from '../components/PathIcon';
 import { PracticeScreen } from './PracticeScreen';
 import { CURRICULUM_UNITS, CurriculumLesson, getPartTitle, LESSON_KINDS } from '../utils/lessonBuilder';
+import { API_ENDPOINTS } from '../config/api';
+import { prefetchTaamimCatalog } from '../utils/audioPrefetcher';
 
 const PATH_SWAY = 56;
 const ROW_HEIGHT = 94;
@@ -81,6 +83,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStats, scrollPosition,
   const visibleUnitRef = useRef(visibleUnit);
   const needsRestore = useRef(true);
   const nextUnit = sections[sections.findIndex(({ unit }) => unit === visibleUnit) + 1];
+
+  useEffect(() => {
+    if (!process.env.JEST_WORKER_ID) {
+      prefetchTaamimCatalog(API_ENDPOINTS.taamim.list);
+    }
+  }, []);
 
   useEffect(() => {
     if (!preview) return;

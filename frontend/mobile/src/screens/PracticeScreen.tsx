@@ -29,6 +29,12 @@ import {
   LessonKind,
 } from '../utils/lessonBuilder';
 import { API_ENDPOINTS } from '../config/api';
+import {
+  collectUpcomingExerciseAudioUrls,
+  fetchTaamimCatalogCached,
+  getCachedTaamimCatalog,
+  prefetchAudioUrls,
+} from '../utils/audioPrefetcher';
 
 interface TaamSoundRecord {
   id: string;
@@ -87,7 +93,9 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   const [selectedSign, setSelectedSign] = useState<string | null>(null);
   const [matches, setMatches] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<ExerciseStatus>('idle');
-  const [taamim, setTaamim] = useState<TaamRecord[] | null>(null);
+  const [taamim, setTaamim] = useState<TaamRecord[] | null>(() =>
+    getCachedTaamimCatalog<TaamRecord[]>(API_ENDPOINTS.taamim.list),
+  );
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const usesMaarichGames = unitId === 1 && lessonId === 1 && part === 2 && !reviewTrope;
@@ -158,12 +166,12 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 
     const loadTaamSound = async () => {
       try {
-        const response = await fetch(API_ENDPOINTS.taamim.list);
-        if (!response.ok) throw new Error('Failed to load taamim');
-
-        const taamim: TaamRecord[] = await response.json();
+        const loaded = await fetchTaamimCatalogCached<TaamRecord[]>(
+          API_ENDPOINTS.taamim.list,
+          { forceRefresh: catalogAttempt > 0 },
+        );
         if (isActive) {
-          setTaamim(taamim);
+          setTaamim(loaded);
           setCatalogFailed(false);
         }
       } catch (err) {
@@ -180,6 +188,21 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       isActive = false;
     };
   }, [catalogAttempt]);
+
+  useEffect(() => {
+    const upcomingUrls = collectUpcomingExerciseAudioUrls({
+      sessionExercises,
+      currentIndex,
+      introductoryCount,
+      taamim,
+      maarichGames,
+      contrastGames,
+      lookahead: 3,
+    });
+    if (upcomingUrls.length > 0) {
+      prefetchAudioUrls(upcomingUrls);
+    }
+  }, [currentIndex, taamim, sessionExercises, introductoryCount, maarichGames, contrastGames]);
 
   // Victory screen
   if (currentIndex >= sessionExercises.length) {
