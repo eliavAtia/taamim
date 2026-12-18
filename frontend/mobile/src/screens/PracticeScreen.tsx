@@ -6,12 +6,22 @@
  * 3. שלב השלמת רצף טעמים (COMPLETE_SEQUENCE): הבנת ההקשר התחבירי של שרשרת הטעמים בפסוק.
  */
 import React, { useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, I18nManager, Platform, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import Animated, {
+  FadeIn,
+  SlideInLeft,
+  SlideInRight,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { theme } from '../theme';
 import { useLessonTypography } from '../theme/useLessonTypography';
 import { useAuth } from '../context/AuthContext';
+import { TRANSITION_MS } from '../constants/motion';
 import { PathIcon } from '../components/PathIcon';
+import { AnimatedCounter } from '../components/ui/AnimatedCounter';
+import { LiteConfetti } from '../components/ui/LiteConfetti';
+import { TactileButton } from '../components/ui/TactileButton';
 import { ExerciseLayout, ExerciseStatus } from '../components/exercise/ExerciseLayout';
 import { TropeCard } from '../components/exercise/TropeCard';
 import { AudioPlayerButton } from '../components/exercise/AudioPlayerButton';
@@ -29,6 +39,7 @@ import {
   LessonKind,
 } from '../utils/lessonBuilder';
 import { API_ENDPOINTS } from '../config/api';
+import { hapticSuccess } from '../utils/haptics';
 import {
   collectUpcomingExerciseAudioUrls,
   fetchTaamimCatalogCached,
@@ -78,7 +89,9 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 }) => {
   const { user, deductHeart, syncUserStats } = useAuth();
   const { heading, body } = useLessonTypography();
+  const reducedMotion = useReducedMotion();
   const [hearts, setHearts] = useState(user?.hearts ?? 5);
+  const [referencePlaying, setReferencePlaying] = useState(false);
 
   const sessionExercises = useMemo(
     () => buildSessionExercises(DEFAULT_EXERCISE_BANK, unitId, lessonId, part, reviewTrope),
@@ -204,10 +217,24 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     }
   }, [currentIndex, taamim, sessionExercises, introductoryCount, maarichGames, contrastGames]);
 
+  useEffect(() => {
+    setReferencePlaying(false);
+  }, [currentIndex]);
+
+  const isCompleted = currentIndex >= sessionExercises.length;
+
+  useEffect(() => {
+    if (isCompleted && sessionExercises.length > 0) {
+      hapticSuccess();
+    }
+  }, [isCompleted, sessionExercises.length]);
+
   // Victory screen
-  if (currentIndex >= sessionExercises.length) {
+  if (isCompleted) {
+    const victoryXp = sessionExercises.length * 10;
     return (
       <SafeAreaView style={styles.victoryScreen}>
+        <LiteConfetti visible={sessionExercises.length > 0} />
         <View style={styles.victoryContent}>
           {sessionExercises.length > 0 && (
             <View style={styles.victoryMark}>
@@ -221,17 +248,27 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
           <Text style={[styles.victorySubtitle, body]}>
             {title}{onNextPart ? ` · ${part} מתוך ${partCount} חלקים הושלמו` : ''}
           </Text>
+          {sessionExercises.length > 0 && (
+            <View style={styles.victoryXpBadge}>
+              <PathIcon name="bolt" color={theme.colors.primaryDark} size={18} />
+              <AnimatedCounter
+                value={victoryXp}
+                prefix="+"
+                suffix=" XP"
+                style={[styles.victoryXpText, heading]}
+              />
+            </View>
+          )}
         </View>
-        <TouchableOpacity
-          style={styles.victoryButton}
+        <TactileButton
+          variant="primary"
           onPress={onNextPart ?? onBack}
-          accessibilityRole="button"
-          activeOpacity={0.85}
+          accessibilityLabel={onNextPart ? 'לחלק הבא' : reviewTrope ? 'חזרה לתרגול' : 'המשך במסלול'}
         >
           <Text style={[theme.presets.buttons.primary.text, heading]}>
             {onNextPart ? 'לחלק הבא' : reviewTrope ? 'חזרה לתרגול' : 'המשך במסלול'}
           </Text>
-        </TouchableOpacity>
+        </TactileButton>
         {onNextPart && (
           <TouchableOpacity onPress={onBack} style={styles.backToMap} accessibilityRole="button">
             <Text style={[styles.victorySubtitle, body]}>חזרה למפה</Text>
@@ -340,6 +377,14 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     setStatus(next.length ? 'ready' : 'idle');
   };
 
+  const exerciseEntering = reducedMotion
+    ? undefined
+    : Platform.OS === 'web'
+    ? FadeIn.duration(TRANSITION_MS)
+    : I18nManager.isRTL
+    ? SlideInRight.duration(TRANSITION_MS)
+    : SlideInLeft.duration(TRANSITION_MS);
+
   return (
     <ExerciseLayout
       onClose={onBack}
@@ -364,12 +409,18 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       buttonDisabled={isButtonDisabled}
       onAction={handleAction}
     >
+      <Animated.View
+        key={currentExercise.id}
+        entering={exerciseEntering}
+        style={styles.exerciseStageWrapper}
+      >
       {isIntro && (
         <View style={styles.introContainer}>
           <TropeCard
             name={currentExercise.answer}
             size="sm"
             status="selected"
+            isHighlighted={referencePlaying}
             style={styles.introCard}
           />
           {waitingForCatalog ? (
@@ -390,6 +441,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
                 userId={user?.id}
                 referenceRecordingId={taamSound.id}
                 referenceBeforePracticeUrl={taamSound.audioUrl}
+                onReferencePlayingChange={setReferencePlaying}
                 referencePoints={__DEV__ ? referencePoints : undefined}
                 durationMs={referenceDurationMs}
                 onAttemptStarted={() => setPassedIntroId(null)}
@@ -677,6 +729,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
           </View>
         </View>
       )}
+      </Animated.View>
     </ExerciseLayout>
   );
 };
@@ -684,21 +737,26 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 const fontRegular = theme.typography.fonts.regular;
 
 const styles = StyleSheet.create({
+  exerciseStageWrapper: {
+    width: '100%',
+    alignItems: 'center',
+  },
   introContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    gap: theme.spacing.xs,
+    gap: theme.spacing.sm,
   },
   introCard: {
     width: '100%',
   },
   helper: {
     fontFamily: fontRegular,
-    fontSize: theme.typography.sizes.md,
+    fontSize: theme.typography.sizes.sm + 1,
     color: theme.colors.textSecondary,
     textAlign: 'center',
-    marginTop: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
+    writingDirection: 'rtl',
   },
   chooseContainer: {
     width: '100%',
@@ -706,18 +764,23 @@ const styles = StyleSheet.create({
   },
   promptWrapper: {
     alignItems: 'center',
-    marginBottom: theme.spacing.xl,
+    marginBottom: theme.spacing.lg,
     width: '100%',
-    borderRadius: theme.borderRadius.card,
-    padding: theme.spacing.md,
-    backgroundColor: theme.colors.backgroundSecondary,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: theme.colors.borderSubtle,
+    padding: theme.spacing.lg,
+    backgroundColor: theme.colors.surface,
+    gap: theme.spacing.sm,
+    ...theme.shadows.sm,
   },
   promptText: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.lg,
-    color: theme.colors.textPrimary,
-    marginBottom: theme.spacing.md,
+    color: theme.colors.textOnPrimary,
+    marginBottom: theme.spacing.xs,
     textAlign: 'center',
+    writingDirection: 'rtl',
   },
   optionsGrid: {
     flexDirection: 'row',
@@ -737,20 +800,28 @@ const styles = StyleSheet.create({
   matchColumn: { flex: 1, gap: theme.spacing.sm },
   verseWords: {
     ...theme.layoutDirection.ltr, flexDirection: 'row-reverse', flexWrap: 'wrap',
-    justifyContent: 'flex-start', alignSelf: 'stretch', gap: theme.spacing.xs,
+    justifyContent: 'center', alignSelf: 'stretch', gap: theme.spacing.sm,
   },
   gameWords: { marginTop: theme.spacing.sm, marginBottom: theme.spacing.sm },
   verseWord: {
-    minHeight: 48, minWidth: 48, justifyContent: 'center',
-    paddingHorizontal: theme.spacing.sm, borderRadius: theme.borderRadius.sm,
+    minHeight: 52, minWidth: 56, justifyContent: 'center', alignItems: 'center',
+    paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.xs,
+    borderRadius: theme.borderRadius.md, borderWidth: 1.5, borderBottomWidth: 3,
+    borderColor: theme.colors.borderSubtle, borderBottomColor: theme.colors.borderDark,
+    backgroundColor: theme.colors.surface,
   },
-  verseWordSelected: { backgroundColor: theme.colors.primarySoft },
+  verseWordSelected: {
+    backgroundColor: theme.colors.primaryLight,
+    borderColor: theme.colors.primary,
+    borderBottomColor: theme.colors.primaryDark,
+  },
   sequencePrompt: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.lg,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textOnPrimary,
     marginBottom: theme.spacing.lg,
     textAlign: 'center',
+    writingDirection: 'rtl',
   },
   sequenceRow: {
     flexDirection: 'row-reverse',
@@ -772,7 +843,7 @@ const styles = StyleSheet.create({
   },
   victoryScreen: {
     flex: 1,
-    backgroundColor: theme.colors.backgroundSecondary,
+    backgroundColor: theme.colors.background,
     justifyContent: 'space-between',
     padding: theme.spacing.lg,
   },
@@ -782,9 +853,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   victoryMark: {
-    width: 80, height: 80, borderRadius: theme.borderRadius.pill,
-    backgroundColor: theme.colors.successLight, borderWidth: 2, borderColor: theme.colors.successDark,
+    width: 88, height: 88, borderRadius: theme.borderRadius.pill,
+    backgroundColor: theme.colors.successLight, borderWidth: 2, borderBottomWidth: 4, borderColor: theme.colors.successDark,
     alignItems: 'center', justifyContent: 'center',
+    ...theme.shadows.successGlow,
   },
   victoryTitle: {
     fontFamily: fontRegular,
@@ -796,16 +868,34 @@ const styles = StyleSheet.create({
   victorySubtitle: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
     marginTop: theme.spacing.sm,
   },
+  victoryXpBadge: {
+    marginTop: theme.spacing.md,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: theme.spacing.xs + 2,
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1.5,
+    borderColor: theme.colors.primarySoft,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
+    borderRadius: theme.borderRadius.pill,
+  },
+  victoryXpText: {
+    fontFamily: fontRegular,
+    fontSize: theme.typography.sizes.lg,
+    color: theme.colors.primaryDark,
+    fontWeight: '700',
+  },
   victoryButton: {
-    minHeight: 48, padding: theme.spacing.sm, alignItems: 'center', justifyContent: 'center',
-    borderRadius: theme.borderRadius.md, backgroundColor: theme.colors.primary,
+    minHeight: 52, padding: theme.spacing.sm, alignItems: 'center', justifyContent: 'center',
+    borderRadius: theme.borderRadius.md + 2, backgroundColor: theme.colors.primary,
     borderBottomWidth: 4, borderBottomColor: theme.colors.primaryDark,
   },
   backToMap: {
-    minHeight: 48, justifyContent: 'center',
+    minHeight: 48, justifyContent: 'center', alignItems: 'center',
   },
 });

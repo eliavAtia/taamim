@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -7,7 +7,15 @@ import {
   ViewStyle,
   Image,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from 'react-native-reanimated';
 import { theme } from '../../theme';
+import { CARD_SPRING } from '../../constants/motion';
 import { FONTS } from '../../constants/fonts';
 import { getTropeSign } from '../../utils/lessonBuilder';
 import {
@@ -47,11 +55,28 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = React.memo(({
 
   const [overrideSymbolFailed, setOverrideSymbolFailed] = useState(false);
   const [localSymbolFailed, setLocalSymbolFailed] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const slotScale = useSharedValue(1);
+  const wasQuestionRef = useRef(isQuestion);
 
   useEffect(() => {
     setOverrideSymbolFailed(false);
     setLocalSymbolFailed(false);
   }, [label, symbolImage]);
+
+  useEffect(() => {
+    if (wasQuestionRef.current && !isQuestion && !reducedMotion) {
+      slotScale.value = withSequence(
+        withSpring(1.06, CARD_SPRING),
+        withSpring(1, CARD_SPRING),
+      );
+    }
+    wasQuestionRef.current = isQuestion;
+  }, [isQuestion, reducedMotion, slotScale]);
+
+  const slotPopStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: slotScale.value }],
+  }));
 
   const activeSymbolImage =
     !overrideSymbolFailed && overrideSymbolImage
@@ -111,7 +136,7 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = React.memo(({
       {isQuestion ? (
         <Text style={[styles.baseText, textStyle()]}>[ ? ]</Text>
       ) : (
-        <View style={styles.contentRow}>
+        <Animated.View style={[styles.contentRow, slotPopStyle]}>
           {activeSymbolImage ? (
             <Image
               testID="sequence-slot-symbol-image"
@@ -125,7 +150,7 @@ export const SequenceSlot: React.FC<SequenceSlotProps> = React.memo(({
           ) : (
             <Text style={[styles.baseText, textStyle()]}>[{label}]</Text>
           )}
-        </View>
+        </Animated.View>
       )}
     </TouchableOpacity>
   );
@@ -135,9 +160,9 @@ const fontRegular = theme.typography.fonts.regular;
 
 const styles = StyleSheet.create({
   baseSlot: {
-    minHeight: 56,
-    minWidth: 104,
-    borderRadius: theme.borderRadius.card,
+    minHeight: 58,
+    minWidth: 102,
+    borderRadius: theme.borderRadius.card - 2,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
     alignItems: 'center',
@@ -147,7 +172,7 @@ const styles = StyleSheet.create({
   placeholder: {
     borderWidth: 2,
     borderStyle: 'dashed',
-    borderColor: theme.colors.borderDark,
+    borderColor: theme.colors.primarySoft,
     backgroundColor: theme.colors.backgroundSecondary,
   },
   placeholderActive: {
@@ -159,9 +184,10 @@ const styles = StyleSheet.create({
   filledSlot: {
     borderWidth: 2,
     borderBottomWidth: 4,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderBottomColor: theme.colors.borderDark,
     backgroundColor: theme.colors.surface,
+    ...theme.shadows.sm,
   },
   activeSlot: {
     borderWidth: 2,
@@ -185,7 +211,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.errorLight,
   },
   disabled: {
-    opacity: 0.85,
+    opacity: 0.92,
   },
   contentRow: {
     flexDirection: 'row',
@@ -200,21 +226,22 @@ const styles = StyleSheet.create({
   signText: {
     fontFamily: FONTS.CANTILLATION,
     fontSize: 22,
-    color: theme.colors.primary,
+    color: theme.colors.primaryDark,
   },
   baseText: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
   },
   placeholderText: {
-    color: theme.colors.textMuted,
+    color: theme.colors.primaryDark,
     letterSpacing: 2,
+    fontWeight: '600',
   },
   filledText: {
     color: theme.colors.textPrimary,
   },
   activeText: {
-    color: theme.colors.primary,
+    color: theme.colors.primaryDark,
   },
   correctText: {
     color: theme.colors.successDark,

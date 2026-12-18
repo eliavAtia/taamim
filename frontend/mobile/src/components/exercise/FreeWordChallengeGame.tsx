@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,25 +11,48 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  FadeIn,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   FreeWordChallengePrompt,
   FreeWordChallengeTrope,
 } from '@taamim/shared-types';
 import { API_ENDPOINTS } from '../../config/api';
+import {
+  MICRO_MS,
+  PRESS_SCALE_DEFAULT,
+  PRESS_SPRING,
+} from '../../constants/motion';
 import { getTropeAssets } from '../../constants/tropeAssets';
 import { useAuth } from '../../context/AuthContext';
 import { theme } from '../../theme';
 import { useLessonTypography } from '../../theme/useLessonTypography';
 import { fetchTaamimCatalogCached } from '../../utils/audioPrefetcher';
-import { getTropeSign } from '../../utils/lessonBuilder';
+import { hapticSelect } from '../../utils/haptics';
+import {
+  canonicalizeTropeName,
+  getLearnedTropeNames,
+  getTropeSign,
+} from '../../utils/lessonBuilder';
 import { PathIcon } from '../PathIcon';
+import { AnimatedCounter } from '../ui/AnimatedCounter';
+import { FourPointStarIcon } from '../ui/LessonDiscIcons';
+import { LiteConfetti } from '../ui/LiteConfetti';
+import { TactileButton } from '../ui/TactileButton';
 import { AudioPlayerButton } from './AudioPlayerButton';
-import { EvaluationResult, VoicePracticePanel } from './VoicePracticePanel';
+import { EvaluationResult, VoicePracticePanel, resolveFeedbackTier } from './VoicePracticePanel';
 
 interface FreeWordChallengeGameProps {
   onBack: () => void;
   initialTropes?: FreeWordChallengeTrope[];
+  learnedTropes?: string[];
+  startInPractice?: boolean;
 }
 
 const PROMPT_CHIPS: FreeWordChallengePrompt[] = [
@@ -124,23 +149,84 @@ function mapCatalogToChallengeTropes(catalog: any[]): FreeWordChallengeTrope[] {
     });
 }
 
+interface TactilePromptChipProps {
+  label: string;
+  isSelected: boolean;
+  onPress: () => void;
+  textStyle?: any;
+}
+
+const TactilePromptChip: React.FC<TactilePromptChipProps> = React.memo(({
+  label,
+  isSelected,
+  onPress,
+  textStyle,
+}) => {
+  const reducedMotion = useReducedMotion();
+  const pressScale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
+
+  return (
+    <Pressable
+      onPressIn={() => {
+        hapticSelect();
+        if (!reducedMotion) {
+          pressScale.value = withSpring(PRESS_SCALE_DEFAULT, PRESS_SPRING);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          pressScale.value = withSpring(1, PRESS_SPRING);
+        }
+      }}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: isSelected }}
+    >
+      <Animated.View style={[styles.promptChip, isSelected && styles.promptChipSelected, animatedStyle]}>
+        <Text
+          style={[
+            styles.promptChipText,
+            textStyle,
+            isSelected && styles.promptChipTextSelected,
+          ]}
+        >
+          {label}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
+});
+
 export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
   onBack,
   initialTropes,
+  learnedTropes,
+  startInPractice = false,
 }) => {
-  const { user, syncUserStats } = useAuth();
+  const { user, syncUserStats, completedLessonKeys = [], completedParts = {} } = useAuth();
   const { heading, body } = useLessonTypography();
+  const reducedMotion = useReducedMotion();
 
   const [tropes, setTropes] = useState<FreeWordChallengeTrope[]>(() =>
     initialTropes?.length ? initialTropes : [],
   );
   const [loading, setLoading] = useState(() => !(initialTropes && initialTropes.length > 0));
+  const [screenMode, setScreenMode] = useState<'picker' | 'practice'>(
+    startInPractice ? 'practice' : 'picker',
+  );
+  const [selectedTropeCanonical, setSelectedTropeCanonical] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [roundIndex, setRoundIndex] = useState(0);
   const [activePromptId, setActivePromptId] = useState<string>('name');
   const [customWord, setCustomWord] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
   const [showReminder, setShowReminder] = useState(false);
   const [streak, setStreak] = useState(0);
+  const [excellentStreak, setExcellentStreak] = useState(0);
+  const [showConfetti, setShowConfetti] = useState(false);
   const [passedCount, setPassedCount] = useState(0);
   const [attemptsCount, setAttemptsCount] = useState(0);
 
@@ -188,11 +274,50 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
     };
   }, [initialTropes]);
 
-  const pool = tropes.length > 0 ? tropes : FALLBACK_CHALLENGE_TROPES;
-  const current = pool[currentIndex % pool.length];
+  const learnedCanonicalList = React.useMemo(() => {
+    const rawList =
+      learnedTropes !== undefined
+        ? learnedTropes
+        : getLearnedTropeNames(completedLessonKeys ?? [], completedParts ?? {});
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const name of rawList) {
+      const canonical = canonicalizeTropeName(name);
+      if (!canonical || seen.has(canonical)) continue;
+      seen.add(canonical);
+      list.push(canonical);
+    }
+    return list;
+  }, [completedLessonKeys, completedParts, learnedTropes]);
+
+  const pool = React.useMemo(() => {
+    if (learnedCanonicalList.length === 0) return [];
+    const combined = [...tropes, ...FALLBACK_CHALLENGE_TROPES];
+    const filtered: FreeWordChallengeTrope[] = [];
+    for (const canonical of learnedCanonicalList) {
+      const match = combined.find(
+        (candidate) => canonicalizeTropeName(candidate.nameHebrew) === canonical,
+      );
+      if (match) {
+        filtered.push(match);
+      }
+    }
+    return filtered;
+  }, [learnedCanonicalList, tropes]);
+
+  const safeCurrentIndex = pool.length > 0 ? currentIndex % pool.length : 0;
+  const current = pool[safeCurrentIndex];
+  const selectedPickerIndex = React.useMemo(() => {
+    if (pool.length === 0) return 0;
+    if (!selectedTropeCanonical) return 0;
+    const found = pool.findIndex(
+      (item) => canonicalizeTropeName(item.nameHebrew) === selectedTropeCanonical,
+    );
+    return found >= 0 ? found : 0;
+  }, [pool, selectedTropeCanonical]);
   const activePrompt = PROMPT_CHIPS.find((p) => p.id === activePromptId) ?? PROMPT_CHIPS[0];
-  const symbolAsset = getTropeAssets(current.nameHebrew)?.symbol;
-  const fallbackSign = getTropeSign(current.nameHebrew) || '\u25CC\u05A5';
+  const symbolAsset = current ? getTropeAssets(current.nameHebrew)?.symbol : undefined;
+  const fallbackSign = current ? getTropeSign(current.nameHebrew) || '\u25CC\u05A5' : '\u25CC\u05A5';
   const normalizedWord = customWord.normalize('NFC').trim();
 
   const handleEvaluated = (result: EvaluationResult) => {
@@ -200,11 +325,21 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
     if (result.isPassed) {
       setPassedCount((count) => count + 1);
       setStreak((prev) => prev + 1);
+      if (resolveFeedbackTier(result) === 'excellent') {
+        const nextExcellent = excellentStreak + 1;
+        setExcellentStreak(nextExcellent);
+        if (nextExcellent === 3 || nextExcellent === 5) {
+          setShowConfetti(true);
+        }
+      } else {
+        setExcellentStreak(0);
+      }
       if (user && result.xpEarned) {
         syncUserStats({ totalXp: user.totalXp + result.xpEarned });
       }
     } else {
       setStreak(0);
+      setExcellentStreak(0);
     }
   };
 
@@ -216,6 +351,7 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <LiteConfetti visible={showConfetti} onComplete={() => setShowConfetti(false)} />
       <View style={styles.header}>
         <TouchableOpacity
           onPress={onBack}
@@ -235,7 +371,7 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
         <View style={styles.statsRow}>
           <View style={styles.statPill} accessible accessibilityLabel={`רצף ${streak}`}>
             <PathIcon name="flame" color={theme.colors.streakOrange} size={16} />
-            <Text style={[styles.statText, heading]}>{streak}</Text>
+            <AnimatedCounter value={streak} style={[styles.statText, heading]} />
           </View>
           <View
             style={styles.statPill}
@@ -259,8 +395,97 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
             <ActivityIndicator color={theme.colors.primary} accessibilityLabel="טוען טעמים לאתגר" />
             <Text style={[styles.helperText, body]}>טוען את טעמי האתגר…</Text>
           </View>
+        ) : pool.length === 0 || !current ? (
+          <View testID="free-word-empty-state" style={styles.emptyCard}>
+            <View style={styles.emptyIconBadge}>
+              <FourPointStarIcon color="#64748B" size={24} />
+            </View>
+            <Text style={[styles.pickerTitle, heading]}>עדיין אין טעמים פתוחים לתרגול חופשי</Text>
+            <Text style={[styles.pickerSubtitle, body]}>
+              השלימו את השיעורים הראשונים במסלול כדי לפתוח טעמים לתרגול.
+            </Text>
+            <TactileButton
+              variant="primary"
+              onPress={onBack}
+              accessibilityLabel="חזרה למסלול"
+              style={styles.pickerStartButton}
+            >
+              <Text style={[styles.pickerStartText, heading]}>חזרה למסלול</Text>
+            </TactileButton>
+          </View>
+        ) : screenMode === 'picker' ? (
+          <View testID="free-word-taam-picker" style={styles.pickerCard}>
+            <View style={styles.pickerIntro}>
+              <Text accessibilityRole="header" style={[styles.pickerTitle, heading]}>
+                תרגול חופשי
+              </Text>
+              <Text style={[styles.pickerSubtitle, body]}>
+                בחרו טעם שכבר למדתם וקראו מילה לבחירתכם.
+              </Text>
+            </View>
+
+            <View style={styles.pickerList} accessibilityRole="radiogroup" accessibilityLabel="הטעמים שלמדתם">
+              <Text style={[styles.pickerListLabel, heading]}>הטעמים שלמדתם</Text>
+              {pool.map((trope, idx) => {
+                const canonical = canonicalizeTropeName(trope.nameHebrew);
+                const isSelected = idx === selectedPickerIndex;
+                return (
+                  <Pressable
+                    key={trope.tropeId || trope.nameHebrew}
+                    testID={`free-word-picker-option-${trope.nameHebrew}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={trope.nameHebrew}
+                    onPress={() => {
+                      hapticSelect();
+                      setSelectedTropeCanonical(canonical);
+                    }}
+                    style={[styles.pickerOption, isSelected && styles.pickerOptionSelected]}
+                  >
+                    <View style={[styles.radioOuter, isSelected && styles.radioOuterSelected]}>
+                      {isSelected && <View style={styles.radioDot} />}
+                    </View>
+                    <Text style={[styles.pickerOptionText, heading]}>{trope.nameHebrew}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <TactileButton
+              testID="free-word-picker-start"
+              variant="primary"
+              accessibilityLabel="התחילו תרגול"
+              onPress={() => {
+                setShowReminder(false);
+                setCurrentIndex(selectedPickerIndex);
+                setRoundIndex((r) => r + 1);
+                setScreenMode('practice');
+              }}
+              style={styles.pickerStartButton}
+              contentStyle={styles.pickerStartFace}
+            >
+              <Text style={[styles.pickerStartText, heading]}>התחילו תרגול</Text>
+            </TactileButton>
+          </View>
         ) : (
           <>
+            <View style={styles.practiceHeaderRow}>
+              <TouchableOpacity
+                testID="free-word-change-taam"
+                onPress={() => {
+                  hapticSelect();
+                  setShowReminder(false);
+                  setSelectedTropeCanonical(canonicalizeTropeName(current.nameHebrew));
+                  setScreenMode('picker');
+                }}
+                style={styles.changeTaamChip}
+                accessibilityRole="button"
+                accessibilityLabel="החלפת טעם לתרגול"
+              >
+                <Text style={[styles.changeTaamText, body]}>בחירת טעם אחר</Text>
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.tropeCard}>
               <Text style={[styles.cardBadge, body]}>הטעם לביצוע</Text>
               <View style={styles.symbolBox}>
@@ -287,38 +512,31 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
             <View style={styles.promptSection}>
               <Text style={[styles.sectionLabel, heading]}>בחרו מילה שתרצו לשיר:</Text>
               <View style={styles.chipsRow}>
-                {PROMPT_CHIPS.map((chip) => {
-                  const isSelected = chip.id === activePrompt.id;
-                  return (
-                    <TouchableOpacity
-                      key={chip.id}
-                      onPress={() => setActivePromptId(chip.id)}
-                      style={[styles.promptChip, isSelected && styles.promptChipSelected]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
-                      activeOpacity={0.8}
-                    >
-                      <Text
-                        style={[
-                          styles.promptChipText,
-                          body,
-                          isSelected && styles.promptChipTextSelected,
-                        ]}
-                      >
-                        {chip.labelHebrew}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                {PROMPT_CHIPS.map((chip) => (
+                  <TactilePromptChip
+                    key={chip.id}
+                    label={chip.labelHebrew}
+                    isSelected={chip.id === activePrompt.id}
+                    onPress={() => setActivePromptId(chip.id)}
+                    textStyle={body}
+                  />
+                ))}
               </View>
 
               <TextInput
                 testID="free-word-custom-input"
                 value={customWord}
                 onChangeText={setCustomWord}
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => setInputFocused(false)}
                 placeholder={activePrompt.placeholderHebrew}
                 placeholderTextColor={theme.colors.placeholderText}
-                style={[styles.wordInput, body]}
+                style={[
+                  styles.wordInput,
+                  body,
+                  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined,
+                  inputFocused && styles.wordInputFocused,
+                ]}
                 textAlign="right"
                 accessibilityLabel="הזנת מילה חופשית"
                 returnKeyType="done"
@@ -369,18 +587,24 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
                   <TouchableOpacity
                     testID="free-word-reminder-toggle"
                     style={styles.reminderToggle}
-                    onPress={() => setShowReminder(true)}
+                    onPress={() => {
+                      hapticSelect();
+                      setShowReminder(true);
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel="השמע תזכורת לניגון"
                     activeOpacity={0.8}
                   >
+                    <PathIcon name="speaker" color={theme.colors.primaryDark} size={17} />
                     <Text style={[styles.reminderToggleText, body]}>השמע תזכורת לניגון</Text>
                   </TouchableOpacity>
                 ) : (
-                  <AudioPlayerButton
-                    audioUrl={current.reminderAudioUrl}
-                    label="נגן תזכורת"
-                  />
+                  <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(MICRO_MS)}>
+                    <AudioPlayerButton
+                      audioUrl={current.reminderAudioUrl}
+                      label="נגן תזכורת"
+                    />
+                  </Animated.View>
                 )}
               </View>
             )}
@@ -388,18 +612,19 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
         )}
       </ScrollView>
 
-      <View style={styles.footer}>
-        <TouchableOpacity
-          testID="free-word-next-button"
-          style={styles.nextButton}
-          onPress={handleNextTrope}
-          accessibilityRole="button"
-          accessibilityLabel="לטעם הבא"
-          activeOpacity={0.85}
-        >
-          <Text style={[styles.nextButtonText, heading]}>לטעם הבא</Text>
-        </TouchableOpacity>
-      </View>
+      {screenMode === 'practice' && pool.length > 1 && (
+        <View style={styles.footer}>
+          <TactileButton
+            testID="free-word-next-button"
+            variant="primary"
+            onPress={handleNextTrope}
+            accessibilityLabel="לטעם הבא"
+            style={styles.nextButtonWrapper}
+          >
+            <Text style={[styles.nextButtonText, heading]}>לטעם הבא</Text>
+          </TactileButton>
+        </View>
+      )}
     </SafeAreaView>
   );
 };
@@ -409,16 +634,17 @@ const fontRegular = theme.typography.fonts.regular;
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.background,
   },
   header: {
     ...theme.layoutDirection.ltr,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.md + 4,
     paddingVertical: theme.spacing.sm + 4,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    borderBottomColor: theme.colors.borderSubtle,
     gap: theme.spacing.sm,
   },
   closeButton: {
@@ -426,6 +652,8 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: theme.borderRadius.md,
     backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -435,7 +663,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.xl,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textOnPrimary,
     textAlign: 'right',
     writingDirection: 'rtl',
   },
@@ -455,9 +683,9 @@ const styles = StyleSheet.create({
     minHeight: 36,
     paddingHorizontal: theme.spacing.sm + 2,
     borderRadius: theme.borderRadius.pill,
-    backgroundColor: theme.colors.backgroundSecondary,
+    backgroundColor: theme.colors.background,
     borderWidth: 1,
-    borderColor: theme.colors.borderLight,
+    borderColor: theme.colors.borderSubtle,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.xs,
@@ -475,7 +703,7 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: 'center',
     paddingHorizontal: theme.spacing.md + 4,
-    paddingVertical: theme.spacing.md,
+    paddingVertical: theme.spacing.md + 4,
     gap: theme.spacing.md,
   },
   loadingCard: {
@@ -490,36 +718,39 @@ const styles = StyleSheet.create({
   },
   tropeCard: {
     width: '100%',
-    borderRadius: theme.borderRadius.card,
-    backgroundColor: theme.colors.backgroundSecondary,
+    borderRadius: 24,
+    backgroundColor: theme.colors.surface,
     borderWidth: 2,
+    borderBottomWidth: 4,
     borderColor: theme.colors.primarySoft,
-    padding: theme.spacing.md + 4,
+    borderBottomColor: theme.colors.primary,
+    padding: theme.spacing.lg,
     alignItems: 'center',
     gap: theme.spacing.sm,
+    ...theme.shadows.sm,
   },
   cardBadge: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.xs,
     color: theme.colors.primaryDark,
     backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.sm + 4,
+    paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs,
     borderRadius: theme.borderRadius.pill,
     overflow: 'hidden',
   },
   symbolBox: {
-    width: 96,
-    height: 72,
+    width: 100,
+    height: 76,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.backgroundSecondary,
+    borderRadius: theme.borderRadius.md + 2,
     borderWidth: 1,
     borderColor: theme.colors.primarySoft,
   },
   symbolImage: {
-    width: 76,
+    width: 78,
     height: 54,
   },
   symbolFallbackText: {
@@ -539,7 +770,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.primarySoft,
     borderRadius: theme.borderRadius.pill,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.xs,
+    paddingVertical: theme.spacing.xs + 1,
   },
   syllableBadgeText: {
     fontFamily: fontRegular,
@@ -550,18 +781,24 @@ const styles = StyleSheet.create({
   syllableHint: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.sm,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
     writingDirection: 'rtl',
   },
   promptSection: {
     width: '100%',
-    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.surface,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: theme.colors.borderSubtle,
+    padding: theme.spacing.md + 2,
+    gap: theme.spacing.sm + 2,
+    ...theme.shadows.sm,
   },
   sectionLabel: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textOnPrimary,
     textAlign: 'right',
     writingDirection: 'rtl',
   },
@@ -575,14 +812,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
     borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 2,
-    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
+    borderWidth: 1.5,
+    borderBottomWidth: 3,
+    borderColor: theme.colors.borderSubtle,
+    borderBottomColor: theme.colors.borderDark,
     justifyContent: 'center',
   },
   promptChipSelected: {
     backgroundColor: theme.colors.primaryLight,
     borderColor: theme.colors.primary,
+    borderBottomColor: theme.colors.primaryDark,
   },
   promptChipText: {
     fontFamily: fontRegular,
@@ -596,17 +836,22 @@ const styles = StyleSheet.create({
   },
   wordInput: {
     width: '100%',
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: theme.borderRadius.md,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: theme.colors.inputBorder,
     backgroundColor: theme.colors.inputBackground,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
+    paddingVertical: theme.spacing.sm + 2,
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
     color: theme.colors.inputText,
     writingDirection: 'rtl',
+  },
+  wordInputFocused: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.primary,
+    borderWidth: 2,
   },
   suggestionsRow: {
     flexDirection: 'row-reverse',
@@ -614,7 +859,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   suggestionChip: {
-    minHeight: 40,
+    minHeight: 42,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs,
     borderRadius: theme.borderRadius.pill,
@@ -634,11 +879,11 @@ const styles = StyleSheet.create({
   },
   previewCard: {
     width: '100%',
-    borderRadius: theme.borderRadius.md,
+    borderRadius: theme.borderRadius.md + 2,
     backgroundColor: theme.colors.primaryLight,
     borderWidth: 1.5,
     borderColor: theme.colors.primarySoft,
-    padding: theme.spacing.sm + 4,
+    padding: theme.spacing.md,
     alignItems: 'center',
     gap: theme.spacing.xs,
   },
@@ -662,12 +907,16 @@ const styles = StyleSheet.create({
   reminderToggle: {
     minHeight: 48,
     paddingHorizontal: theme.spacing.lg,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.backgroundSecondary,
-    borderWidth: 1,
+    borderRadius: theme.borderRadius.pill,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderBottomWidth: 3,
     borderColor: theme.colors.primarySoft,
+    borderBottomColor: theme.colors.borderDark,
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: theme.spacing.sm,
   },
   reminderToggleText: {
     fontFamily: fontRegular,
@@ -678,27 +927,160 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: theme.spacing.md + 4,
     paddingVertical: theme.spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
+    borderTopWidth: 1.5,
+    borderTopColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
   },
-  nextButton: {
+  nextButtonWrapper: {
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
-    minHeight: 48,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.primary,
-    borderBottomWidth: 4,
-    borderBottomColor: theme.colors.primaryDark,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: theme.spacing.sm + 4,
   },
   nextButtonText: {
     fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
     color: theme.colors.textOnPrimary,
     fontWeight: '700',
+  },
+  pickerCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 20,
+    gap: 20,
+  },
+  pickerIntro: {
+    width: '100%',
+    gap: 7,
+  },
+  pickerTitle: {
+    fontFamily: fontRegular,
+    fontSize: 23,
+    fontWeight: '700',
+    color: '#1F2937',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  pickerSubtitle: {
+    fontFamily: fontRegular,
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  pickerList: {
+    width: '100%',
+    gap: 8,
+  },
+  pickerListLabel: {
+    fontFamily: fontRegular,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#6B7280',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  pickerOption: {
+    ...theme.layoutDirection.ltr,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    width: '100%',
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#F7F9FC',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  pickerOptionSelected: {
+    backgroundColor: '#E5F6FE',
+    borderColor: '#148ECC',
+  },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#6B7280',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterSelected: {
+    borderColor: '#00689F',
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#00689F',
+  },
+  pickerOptionText: {
+    flex: 1,
+    fontFamily: fontRegular,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1F2937',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  pickerStartButton: {
+    width: '100%',
+  },
+  pickerStartFace: {
+    minHeight: 50,
+    borderRadius: 14,
+    backgroundColor: '#1CB0F6',
+    borderBottomWidth: 4,
+    borderBottomColor: '#148ECC',
+  },
+  pickerStartText: {
+    fontFamily: fontRegular,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1F2937',
+    textAlign: 'center',
+  },
+  emptyCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 24,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyIconBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  practiceHeaderRow: {
+    width: '100%',
+    flexDirection: 'row-reverse',
+    justifyContent: 'flex-start',
+  },
+  changeTaamChip: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.pill,
+    backgroundColor: '#E5F6FE',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    justifyContent: 'center',
+  },
+  changeTaamText: {
+    fontFamily: fontRegular,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#00689F',
   },
 });

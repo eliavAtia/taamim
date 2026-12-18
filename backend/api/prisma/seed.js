@@ -349,8 +349,24 @@ async function main() {
     });
   }
 
+  // Ensure Unit 1 Lesson 5 ("המילה החופשית", stable id 13) exists without altering existing lesson IDs 1..4
+  await prisma.lesson.upsert({
+    where: { id: 'seed-lesson-u1-l13' },
+    update: {
+      unitId: unit.id,
+      titleHebrew: 'המילה החופשית',
+      orderIndex: 5,
+    },
+    create: {
+      id: 'seed-lesson-u1-l13',
+      unitId: unit.id,
+      titleHebrew: 'המילה החופשית',
+      orderIndex: 5,
+    },
+  });
+
   console.log(
-    `Seeded Unit 1 ("טעמי סוף פסוק") with 4 atomic tropes (מאריך, טרחא, אתנח, סוף פסוק) and full audio pitch data.`,
+    `Seeded Unit 1 ("טעמי סוף פסוק") with 4 atomic tropes (מאריך, טרחא, אתנח, סוף פסוק), Free-Word lesson (seed-lesson-u1-l13), and full audio pitch data.`,
   );
 }
 

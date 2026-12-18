@@ -40,21 +40,31 @@ export const MainTabNavigator: React.FC = () => {
 
       {tabBarVisible && <View style={[theme.presets.tabBar.container, {
         ...theme.layoutDirection.ltr, flexDirection: 'row-reverse',
-        borderTopWidth: 1, paddingBottom: Math.max(theme.spacing.sm, bottom),
+        borderTopWidth: 1, borderTopColor: theme.colors.borderSubtle,
+        paddingBottom: Math.max(theme.spacing.sm + 2, bottom),
       }]}>
         {TABS.map((tab) => {
           const isActive = tab.key === activeTab;
           return (
             <TouchableOpacity
               key={tab.key}
-              style={[theme.presets.tabBar.item, { minHeight: 48, borderRadius: theme.borderRadius.lg }, isActive && theme.presets.tabBar.itemActive]}
+              style={[
+                theme.presets.tabBar.item,
+                { minHeight: 48, borderRadius: theme.borderRadius.md },
+                isActive && theme.presets.tabBar.itemActive,
+              ]}
               onPress={() => { setShowStats(false); setActiveTab(tab.key); }}
               activeOpacity={0.8}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
             >
               <PathIcon name={tab.icon} color={isActive ? theme.colors.primaryDark : theme.colors.textSecondary} />
-              <Text style={[theme.presets.tabBar.label, body, isActive && heading, { color: isActive ? theme.colors.primaryDark : theme.colors.textSecondary }]}>
+              <Text style={[
+                theme.presets.tabBar.label,
+                body,
+                isActive && heading,
+                { color: isActive ? theme.colors.primaryDark : theme.colors.textSecondary },
+              ]}>
                 {tab.label}
               </Text>
             </TouchableOpacity>

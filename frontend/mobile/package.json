@@ -21,6 +21,7 @@
     "expo-constants": "~58.0.15",
     "expo-file-system": "~58.0.13",
     "expo-font": "~58.0.11",
+    "expo-haptics": "~58.0.8",
     "expo-status-bar": "~58.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -40,13 +41,16 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "setupFilesAfterEnv": [
+      "<rootDir>/jest.setup.js"
+    ],
     "moduleDirectories": [
       "node_modules",
       "<rootDir>/../../node_modules",
       "<rootDir>/../../node_modules/expo/node_modules"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|@taamim/shared-types)"
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|expo-haptics|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|react-native-reanimated|react-native-worklets|@taamim/shared-types)"
     ],
     "moduleNameMapper": {
       "^@taamim/shared-types$": "<rootDir>/../../packages/shared-types/src/index.ts",

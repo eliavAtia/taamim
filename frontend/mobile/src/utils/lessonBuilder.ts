@@ -11,12 +11,89 @@ export interface CurriculumLesson {
   parts: number;
 }
 
-export type LessonKind = 'intro' | 'practice' | 'review';
+export type LessonKind = 'intro' | 'practice' | 'review' | 'free_word';
+
+export const UNIT_1_FREE_WORD_LESSON_ID = 13;
+
+export interface FreeWordLessonStep {
+  stepNumber: number;
+  tropeNameHebrew: 'מאריך' | 'טרחא';
+  tropeId: string;
+  referenceRecordingId: string;
+  isShortTrope: boolean;
+  inspirationTitle: string;
+  suggestionChipLabel: 'שם' | 'חיה' | 'מקום' | 'חפץ' | 'מילה חדשה' | 'כל מילה';
+  sequenceDescription: string;
+}
+
+export const FREE_WORD_LESSON_SEQUENCE: FreeWordLessonStep[] = [
+  {
+    stepNumber: 1,
+    tropeNameHebrew: 'מאריך',
+    tropeId: 'seed-taam-maarich',
+    referenceRecordingId: 'taam-sound-maarich',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר להתחיל בשם שלך',
+    suggestionChipLabel: 'שם',
+    sequenceDescription: 'שם שלך או של מישהו שאתה מכיר',
+  },
+  {
+    stepNumber: 2,
+    tropeNameHebrew: 'טרחא',
+    tropeId: 'seed-taam-tarha',
+    referenceRecordingId: 'taam-sound-tarha',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר לבחור שם של חיה',
+    suggestionChipLabel: 'חיה',
+    sequenceDescription: 'שם של חיה',
+  },
+  {
+    stepNumber: 3,
+    tropeNameHebrew: 'מאריך',
+    tropeId: 'seed-taam-maarich',
+    referenceRecordingId: 'taam-sound-maarich',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר לבחור מילה שמתארת מקום',
+    suggestionChipLabel: 'מקום',
+    sequenceDescription: 'מילה שמתארת מקום',
+  },
+  {
+    stepNumber: 4,
+    tropeNameHebrew: 'טרחא',
+    tropeId: 'seed-taam-tarha',
+    referenceRecordingId: 'taam-sound-tarha',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר לבחור שם של חפץ שנמצא לידך',
+    suggestionChipLabel: 'חפץ',
+    sequenceDescription: 'שם של חפץ שנמצא לידך',
+  },
+  {
+    stepNumber: 5,
+    tropeNameHebrew: 'טרחא',
+    tropeId: 'seed-taam-tarha',
+    referenceRecordingId: 'taam-sound-tarha',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר לבחור מילה שעוד לא השתמשת בה',
+    suggestionChipLabel: 'מילה חדשה',
+    sequenceDescription: 'מילה שעוד לא השתמשת בה',
+  },
+  {
+    stepNumber: 6,
+    tropeNameHebrew: 'מאריך',
+    tropeId: 'seed-taam-maarich',
+    referenceRecordingId: 'taam-sound-maarich',
+    isShortTrope: true,
+    inspirationTitle: 'אפשר לבחור כל מילה שבא לך לקרוא',
+    suggestionChipLabel: 'כל מילה',
+    sequenceDescription: 'כל מילה שבא לך לקרוא',
+  },
+];
 
 export const LESSON_KINDS = {
   intro: { label: 'היכרות', icon: '▤' },
   practice: { label: 'תרגול', icon: '★' },
   review: { label: 'ריענון', icon: '↻' },
+  free_word: { label: 'מילה חופשית', icon: '✦' },
 } as const;
 
 const UNIT_ONE_PART_TITLES = [
@@ -53,7 +130,7 @@ const createLessons = (unitId: number, tropes: string[]): CurriculumLesson[] => 
     ['רצפים בפסוק', 'practice', tropes],
     ['ריענון כל היחידה', 'review', tropes],
   ];
-  return lessons.map(([title, kind, focus], index) => ({
+  const mappedLessons: CurriculumLesson[] = lessons.map(([title, kind, focus], index) => ({
     id: index + 1,
     unitId,
     title,
@@ -61,6 +138,21 @@ const createLessons = (unitId: number, tropes: string[]): CurriculumLesson[] => 
     focus,
     parts: index === 10 ? 2 : 3,
   }));
+
+  if (unitId === 1) {
+    // Stable decoupled ID (13) inserted at display position 5 (after id 4, before id 5)
+    // so existing users' progress on lesson IDs 1..12 never shifts.
+    mappedLessons.splice(4, 0, {
+      id: UNIT_1_FREE_WORD_LESSON_ID,
+      unitId: 1,
+      title: 'המילה החופשית',
+      kind: 'free_word',
+      focus: ['מאריך', 'טרחא'],
+      parts: 1,
+    });
+  }
+
+  return mappedLessons;
 };
 
 const createUnit = (id: number, title: string, tropes: string[]): CurriculumUnit => ({
@@ -154,6 +246,99 @@ export const getTropeSign = (name: string): string => {
   const normalized = name.normalize('NFC').replace(/[\u0591-\u05C7]/g, '').trim();
   const marks = TROPE_MARKS[normalized] ?? TROPE_MARKS[name] ?? '';
   return (COMBINING_MARK.test(marks) ? DOTTED_CIRCLE + marks : marks).normalize('NFC');
+};
+
+const TROPE_CANONICAL_ALIASES: Record<string, string> = {
+  'תרחא': 'טרחא',
+  'טפחא': 'טרחא',
+  'מארך': 'מאריך',
+  'מירכא': 'מאריך',
+  'אתנחתא': 'אתנח',
+  'זקף קטון': 'זקף קטן',
+  'תלישא': 'תלשא',
+  'תלישא גדולה': 'תלשא',
+  'תלישא קטנה': 'תלשא',
+  'שני גרישין': 'שני גרשיים',
+  'גרישין': 'שני גרשיים',
+  'רביעי': 'רביע',
+  'פסק': 'פסיק',
+  'שופר מהופך': 'שופר מהפך',
+  'מהפך': 'שופר מהפך',
+  'מונח': 'שופר הולך',
+};
+
+export const canonicalizeTropeName = (name: string): string => {
+  const clean = name.normalize('NFC').replace(/[\u0591-\u05C7]/g, '').trim();
+  return TROPE_CANONICAL_ALIASES[clean] ?? clean;
+};
+
+export const getLessonCompletedPartsCount = (
+  lesson: CurriculumLesson,
+  completedLessonKeys: string[],
+  completedParts: Record<string, number>,
+): number => {
+  const key = `${lesson.unitId}-${lesson.id}`;
+  return completedLessonKeys.includes(key)
+    ? lesson.parts
+    : Math.min(lesson.parts, completedParts[key] ?? 0);
+};
+
+export const isLessonUnlockedOnPath = (
+  unit: CurriculumUnit,
+  index: number,
+  completedLessonKeys: string[],
+  completedParts: Record<string, number>,
+): boolean => {
+  const lesson = unit.lessons[index];
+  if (!lesson) return false;
+  const unitUnlocked = unit.id <= 2 || completedLessonKeys.some(
+    (key) => key.startsWith(`${unit.id - 1}-`) || key.startsWith(`${unit.id}-`),
+  );
+  const next = unit.lessons.findIndex(
+    (candidate) => getLessonCompletedPartsCount(candidate, completedLessonKeys, completedParts) < candidate.parts,
+  );
+  const count = getLessonCompletedPartsCount(lesson, completedLessonKeys, completedParts);
+  const done = count === lesson.parts;
+  const prevDone =
+    index > 0 &&
+    getLessonCompletedPartsCount(unit.lessons[index - 1], completedLessonKeys, completedParts) ===
+      unit.lessons[index - 1].parts;
+  const current = unitUnlocked && index === next;
+  const locked = !done && !current && count === 0 && !(unitUnlocked && prevDone);
+  return !locked;
+};
+
+export const isFreeWordChallengeUnlocked = (
+  completedLessonKeys: string[],
+  completedParts: Record<string, number>,
+): boolean => {
+  const unit1 = CURRICULUM_UNITS[0];
+  if (!unit1) return false;
+  const idx = unit1.lessons.findIndex((lesson) => lesson.id === UNIT_1_FREE_WORD_LESSON_ID);
+  if (idx < 0) return false;
+  return isLessonUnlockedOnPath(unit1, idx, completedLessonKeys, completedParts);
+};
+
+export const getLearnedTropeNames = (
+  completedLessonKeys: string[],
+  completedParts: Record<string, number>,
+): string[] => {
+  const seen = new Set<string>();
+  const learned: string[] = [];
+  for (const unit of CURRICULUM_UNITS) {
+    for (const lesson of unit.lessons) {
+      if (getLessonCompletedPartsCount(lesson, completedLessonKeys, completedParts) < lesson.parts) {
+        continue;
+      }
+      for (const tropeName of lesson.focus) {
+        const canonical = canonicalizeTropeName(tropeName);
+        if (!canonical || seen.has(canonical)) continue;
+        seen.add(canonical);
+        learned.push(canonical);
+      }
+    }
+  }
+  return learned;
 };
 
 // ---------- Exercise model ----------

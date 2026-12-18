@@ -10,12 +10,25 @@ import {
   ActivityIndicator,
   Linking,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -29,12 +42,30 @@ import {
   ScoringPenalties,
 } from '@taamim/shared-types';
 import { API_ENDPOINTS } from '../../config/api';
+import {
+  CARD_SPRING,
+  EVAL_SPINNER_DELAY_MS,
+  FEEDBACK_MS,
+  MICRO_MS,
+  PRESS_SCALE_DEFAULT,
+  PRESS_SPRING,
+  createGentleShakeSequence,
+} from '../../constants/motion';
 import { theme } from '../../theme';
+import { PathIcon } from '../PathIcon';
+import { AudioWaveBars } from '../ui/AudioWaveBars';
 import { AudioPlayerButton } from './AudioPlayerButton';
 import {
   PitchContourVisualizer,
   ReferencePoint,
 } from '../PitchContourVisualizer';
+import {
+  hapticPressLight,
+  hapticSoft,
+  hapticSuccess,
+  hapticWarning,
+  setHapticsRecordingActive,
+} from '../../utils/haptics';
 
 // נתוני קו הגובה שהופקו מקול המשתמש
 export interface UserContourData {
@@ -114,10 +145,13 @@ export interface VoicePracticePanelProps {
   durationMs?: number;
   onEvaluated?: (result: EvaluationResult) => void;
   onAttemptStarted?: () => void;
+  onReferencePlayingChange?: (playing: boolean) => void;
   referenceBeforePracticeUrl?: string;
   exampleAfterEvaluationUrl?: string;
   calibration?: boolean;
   compact?: boolean;
+  recordButtonVariant?: 'circle' | 'wide';
+  startLabel?: string;
 }
 
 // שלבי התהליך: המתנה, מקליט, מעלה לבדיקה, הצלחה, שגיאה
@@ -133,14 +167,18 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   durationMs = 2000,
   onEvaluated,
   onAttemptStarted,
+  onReferencePlayingChange,
   referenceBeforePracticeUrl,
   exampleAfterEvaluationUrl,
   calibration = false,
   compact = false,
+  recordButtonVariant = 'circle',
+  startLabel,
 }) => {
   const effectiveUserId = userId || 'seed-user-david-001';
   const { height: windowHeight } = useWindowDimensions();
   const compactGraphHeight = Math.max(56, Math.min(112, windowHeight - 470));
+  const reducedMotion = useReducedMotion();
 
   const [phase, setPhase] = useState<EvaluationPhase>('idle');
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -149,12 +187,20 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   const [permissionBlocked, setPermissionBlocked] = useState(false);
   const [recordingUri, setRecordingUri] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [showEvalSpinner, setShowEvalSpinner] = useState(false);
   const [graphWidth, setGraphWidth] = useState(0);
+
+  const micPressScale = useSharedValue(1);
+  const recordPulse = useSharedValue(0);
+  const retryShakeX = useSharedValue(0);
+  const tierIconScale = useSharedValue(1);
 
   const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const mediaRecorderRef = useRef<any>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<any>(null);
+  const isMountedRef = useRef(true);
+  const submittingRef = useRef(false);
 
   // 60FPS UI-thread animation values for Pitch Contour
   const progressMs = useRef({ value: 0 }).current;
@@ -164,41 +210,120 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     if (recordingUri?.startsWith('blob:')) URL.revokeObjectURL(recordingUri);
   }, [recordingUri]);
 
-  useEffect(() => () => {
-    clearInterval(timerRef.current);
-    mediaRecorderRef.current?.stream?.getTracks().forEach((track: MediaStreamTrack) => track.stop());
-  }, []);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearInterval(timerRef.current);
+      setHapticsRecordingActive(false);
+      mediaRecorderRef.current?.stream?.getTracks().forEach((track: MediaStreamTrack) => track.stop());
+      try {
+        void Promise.resolve(nativeRecorder?.stop?.()).catch(() => {});
+      } catch {}
+    };
+  }, [nativeRecorder]);
 
   useEffect(() => {
+    submittingRef.current = false;
+    setHapticsRecordingActive(false);
     setPhase('idle');
     setResult(null);
     setErrorMessage(null);
     setElapsedSec(0);
+    setShowEvalSpinner(false);
+    retryShakeX.value = 0;
   }, [referenceRecordingId, tropeId]);
 
+  useEffect(() => {
+    if (phase !== 'uploading') {
+      setShowEvalSpinner(false);
+      return;
+    }
+    const spinnerTimer = setTimeout(() => setShowEvalSpinner(true), EVAL_SPINNER_DELAY_MS);
+    return () => clearTimeout(spinnerTimer);
+  }, [phase]);
+
+  useEffect(() => {
+    cancelAnimation(recordPulse);
+    if (phase === 'recording' && !reducedMotion) {
+      recordPulse.value = withRepeat(
+        withSequence(
+          withTiming(1, { duration: 750 }),
+          withTiming(0, { duration: 750 }),
+        ),
+        -1,
+        false,
+      );
+    } else {
+      recordPulse.value = 0;
+    }
+    return () => cancelAnimation(recordPulse);
+  }, [phase, recordPulse, reducedMotion]);
+
+  const micPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: micPressScale.value }],
+  }));
+
+  const pulseRingStyle = useAnimatedStyle(() => ({
+    opacity: phase === 'recording' ? 0.5 - recordPulse.value * 0.36 : 0,
+    transform: [{ scale: 1 + recordPulse.value * 0.24 }],
+  }));
+
+  const resultContainerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: retryShakeX.value }],
+  }));
+
+  const tierIconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: tierIconScale.value }],
+  }));
+
   const submitEvaluationForm = async (formData: FormData) => {
+    setHapticsRecordingActive(false);
     try {
       const response = await fetch(API_ENDPOINTS.audio.evaluate, {
         method: 'POST',
         body: formData,
       });
       const data = await response.json().catch(() => null);
+      if (!isMountedRef.current) return;
       if (!response.ok || !data) {
         const message =
           data?.message && typeof data.message === 'string'
             ? data.message
             : 'שגיאה בבדיקת ההקלטה. נסה לשיר שוב קרוב יותר למיקרופון.';
+        hapticWarning();
         setErrorMessage(message);
         setPhase('error');
         return;
       }
       const evaluated = data as EvaluationResult;
+      const tier = resolveFeedbackTier(evaluated);
       setResult(evaluated);
       setPhase('success');
+
+      if (tier === 'excellent') {
+        hapticSuccess();
+        if (!reducedMotion) {
+          tierIconScale.value = withSequence(
+            withSpring(1.18, CARD_SPRING),
+            withSpring(1, CARD_SPRING),
+          );
+        }
+      } else if (tier === 'good') {
+        hapticSoft();
+      } else {
+        hapticWarning();
+        retryShakeX.value = createGentleShakeSequence(reducedMotion);
+      }
+
       onEvaluated?.(evaluated);
     } catch {
+      if (!isMountedRef.current) return;
+      hapticWarning();
       setErrorMessage('לא ניתן היה לשלוח את ההקלטה לשרת. בדוק את החיבור ונסה שוב.');
       setPhase('error');
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -288,17 +413,21 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     }
 
     setPhase('recording');
+    setHapticsRecordingActive(true);
     timerRef.current = setInterval(() => {
       setElapsedSec((prev) => prev + 1);
     }, 1000);
   };
 
   const stopAndEvaluate = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
 
+    setHapticsRecordingActive(false);
     setPhase('uploading');
     setErrorMessage(null);
 
@@ -310,7 +439,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           recorder.onstop = () => {
             try {
               recorder.stream?.getTracks?.().forEach((t: any) => t.stop());
-            } catch {}
+            } catch { }
             resolve();
           };
           recorder.stop();
@@ -319,14 +448,20 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
           await uploadWebBlob(blob);
         } catch {
-          setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
-          setPhase('error');
+          if (isMountedRef.current) {
+            setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
+            setPhase('error');
+          }
+          submittingRef.current = false;
         }
         return;
       }
 
-      setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
-      setPhase('error');
+      if (isMountedRef.current) {
+        setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
+        setPhase('error');
+      }
+      submittingRef.current = false;
       return;
     }
 
@@ -335,17 +470,24 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     } catch {
       // Ignore stop errors if recorder already stopped
     } finally {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => { });
     }
 
     const uri = nativeRecorder.uri;
     if (!uri) {
-      setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
-      setPhase('error');
+      if (isMountedRef.current) {
+        setErrorMessage('לא נשמרה הקלטה תקינה, נסה שוב');
+        setPhase('error');
+      }
+      submittingRef.current = false;
       return;
     }
     setRecordingUri(uri);
-    if (calibration || !canEvaluate) { setPhase('success'); return; }
+    if (calibration || !canEvaluate) {
+      setPhase('success');
+      submittingRef.current = false;
+      return;
+    }
 
     const formData = new FormData();
     appendEvaluationMetadata(formData);
@@ -384,44 +526,170 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
       /> : null}
 
       {/* Recording Control Button */}
-      <View style={styles.controls}>
+      <View style={[styles.controls, recordButtonVariant === 'wide' && styles.wideControls]}>
         {referenceBeforePracticeUrl && !isRecording && !isUploading && !starting && (
-          <AudioPlayerButton audioUrl={referenceBeforePracticeUrl} label="השמע את הטעם" />
+          <AudioPlayerButton
+            audioUrl={referenceBeforePracticeUrl}
+            onPlayingChange={onReferencePlayingChange}
+            label="השמע את הטעם"
+          />
         )}
-        <TouchableOpacity
-          style={[
-            styles.recordButton,
-            compact && styles.compactRecordButton,
-            isRecording && styles.recordButtonActive,
-            isUploading && styles.recordButtonDisabled,
-          ]}
-          onPress={() => {
-            if (isRecording) { void stopAndEvaluate(); return; }
-            setStarting(true);
-            void startRecording().finally(() => setStarting(false));
-          }}
-          disabled={isUploading || starting}
-          activeOpacity={0.82}
-          accessibilityRole="button"
-          accessibilityLabel={calibration
-            ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
-            : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
-        >
-          {isUploading || starting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={[styles.recordButtonText, isRecording && styles.stopButtonText]}>
+        {recordButtonVariant === 'wide' ? (
+          <View style={styles.wideRecordWrapper}>
+            <Pressable
+              style={styles.widePressable}
+              onPressIn={() => {
+                if (isUploading || starting) return;
+                if (!isRecording) {
+                  hapticPressLight();
+                }
+                if (!reducedMotion) {
+                  micPressScale.value = withSpring(PRESS_SCALE_DEFAULT, PRESS_SPRING);
+                }
+              }}
+              onPressOut={() => {
+                if (!reducedMotion) {
+                  micPressScale.value = withSpring(1, PRESS_SPRING);
+                }
+              }}
+              onPress={() => {
+                if (isRecording) { void stopAndEvaluate(); return; }
+                setStarting(true);
+                void startRecording().finally(() => setStarting(false));
+              }}
+              disabled={isUploading || starting}
+              accessibilityRole="button"
+              accessibilityLabel={calibration
+                ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
+                : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
+            >
+              <Animated.View
+                style={[
+                  styles.wideRecordButton,
+                  isRecording && styles.wideRecordButtonActive,
+                  isUploading && styles.recordButtonDisabled,
+                  micPressStyle,
+                ]}
+              >
+                {starting || (isUploading && showEvalSpinner) ? (
+                  <ActivityIndicator color={isRecording ? '#FFFFFF' : '#0B2C45'} />
+                ) : (
+                  <PathIcon
+                    name={isRecording ? 'stop' : 'mic'}
+                    color={isRecording ? '#FFFFFF' : '#0B2C45'}
+                    size={21}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.wideRecordLabel,
+                    isRecording && styles.wideRecordLabelActive,
+                  ]}
+                >
+                  {isRecording
+                    ? `עצירה ושליחה (${Math.max(1, elapsedSec)} שנ׳)`
+                    : recordingUri
+                      ? 'הקלטה מחדש'
+                      : startLabel ?? 'התחל הקלטה'}
+                </Text>
+              </Animated.View>
+            </Pressable>
+            {isRecording && (
+              <AudioWaveBars
+                testID="voice-recording-wave"
+                active={isRecording}
+                mode="recording"
+                color={theme.colors.errorDark}
+                height={20}
+                barWidth={4}
+              />
+            )}
+          </View>
+        ) : (
+          <View style={styles.recordActionWrapper}>
+            <View style={styles.recordPulseAnchor}>
+              {isRecording && !reducedMotion && (
+                <Animated.View
+                  testID="voice-recording-pulse"
+                  style={[styles.recordExpandingRing, pulseRingStyle]}
+                  pointerEvents="none"
+                />
+              )}
+              <View style={[styles.recordHalo, isRecording && styles.recordHaloActive]}>
+                <Pressable
+                  onPressIn={() => {
+                    if (isUploading || starting) return;
+                    if (!isRecording) {
+                      hapticPressLight();
+                    }
+                    if (!reducedMotion) {
+                      micPressScale.value = withSpring(PRESS_SCALE_DEFAULT, PRESS_SPRING);
+                    }
+                  }}
+                  onPressOut={() => {
+                    if (!reducedMotion) {
+                      micPressScale.value = withSpring(1, PRESS_SPRING);
+                    }
+                  }}
+                  onPress={() => {
+                    if (isRecording) { void stopAndEvaluate(); return; }
+                    setStarting(true);
+                    void startRecording().finally(() => setStarting(false));
+                  }}
+                  disabled={isUploading || starting}
+                  accessibilityRole="button"
+                  accessibilityLabel={calibration
+                    ? isRecording ? 'עצירת בדיקת מיקרופון' : 'בדיקת מיקרופון'
+                    : isRecording ? 'עצירת הקלטה ושליחה לבדיקה' : 'התחלת הקלטת הטעם'}
+                >
+                  <Animated.View
+                    style={[
+                      styles.recordCircleButton,
+                      compact && styles.compactRecordCircleButton,
+                      isRecording && styles.recordButtonActive,
+                      isUploading && styles.recordButtonDisabled,
+                      micPressStyle,
+                    ]}
+                  >
+                    {starting || (isUploading && showEvalSpinner) ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <PathIcon
+                        name={isRecording ? 'stop' : 'mic'}
+                        color="#FFFFFF"
+                        size={compact ? 24 : 30}
+                      />
+                    )}
+                  </Animated.View>
+                </Pressable>
+              </View>
+            </View>
+            {isRecording && (
+              <AudioWaveBars
+                testID="voice-recording-wave"
+                active={isRecording}
+                mode="recording"
+                color={theme.colors.errorDark}
+                height={20}
+                barWidth={4}
+              />
+            )}
+            <Text style={[styles.recordCaption, isRecording && styles.recordCaptionActive]}>
               {isRecording
                 ? `${calibration ? 'עצירה' : 'עצירה ושליחה לבדיקה'} (${Math.max(1, elapsedSec)} שנ׳)`
-                : recordingUri ? 'הקלטה מחדש' : calibration ? 'בדיקת מיקרופון' : 'הקלט אותי 🎤'}
+                : recordingUri
+                  ? 'הקלטה מחדש'
+                  : calibration
+                    ? 'בדיקת מיקרופון'
+                    : 'הקלט אותי'}
             </Text>
-          )}
-        </TouchableOpacity>
+          </View>
+        )}
       </View>
 
-      {isUploading && <Text style={styles.helperText}>{calibration ? 'שומר הקלטה…' : 'בודק את ההקלטה…'}</Text>}
+      {isUploading && showEvalSpinner && <Text style={styles.helperText}>{calibration ? 'שומר הקלטה…' : 'בודק את ההקלטה…'}</Text>}
       {errorMessage && <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>}
-      {permissionBlocked && <TouchableOpacity onPress={() => { void Linking.openSettings().catch(() => {}); }}>
+      {permissionBlocked && <TouchableOpacity onPress={() => { void Linking.openSettings().catch(() => { }); }}>
         <Text style={styles.helperText}>פתיחת הגדרות המכשיר</Text>
       </TouchableOpacity>}
       {calibration && phase === 'success' && <Text style={styles.helperText}>✓ ההקלטה נשמרה לבדיקה</Text>}
@@ -431,64 +699,96 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
 
       {/* DTW Pedagogical Scoring Results */}
       {result && resultTier && (
-        <View
+        <Animated.View
           testID="voice-result-card"
           accessibilityLiveRegion="polite"
+          entering={reducedMotion ? undefined : FadeInDown.duration(FEEDBACK_MS)}
           style={[
             styles.resultCard,
             resultTier === 'excellent'
               ? styles.excellentCard
               : resultTier === 'good'
-              ? styles.goodCard
-              : styles.retryCard,
+                ? styles.goodCard
+                : styles.retryCard,
+            resultContainerAnimatedStyle,
           ]}
         >
-          <Text
-            testID="voice-result-tier"
-            style={[
-              styles.resultTitle,
-              resultTier === 'excellent'
-                ? styles.excellentTitle
-                : resultTier === 'good'
-                ? styles.goodTitle
-                : styles.retryTitle,
-            ]}
-          >
-            {resultTier === 'excellent'
-              ? '👏 ביצוע מצוין!'
-              : resultTier === 'good'
-              ? '✓ עברת בהצלחה!'
-              : '💪 כמעט! ננסה שוב'}
-          </Text>
-          <Text
-            style={[
-              styles.scoreText,
-              resultTier === 'excellent'
-                ? styles.excellentScore
-                : resultTier === 'good'
-                ? styles.goodScore
-                : styles.retryScore,
-            ]}
-          >
-            {Math.round(result.accuracyScore)}%
-          </Text>
+          <View style={styles.resultHeaderRow}>
+            <Animated.View
+              style={[
+                styles.tierIconBadge,
+                resultTier === 'excellent'
+                  ? styles.excellentIconBadge
+                  : resultTier === 'good'
+                    ? styles.goodIconBadge
+                    : styles.retryIconBadge,
+                tierIconAnimatedStyle,
+              ]}
+            >
+              <PathIcon
+                name={resultTier === 'excellent' ? 'check' : resultTier === 'good' ? 'sparkles' : 'mic'}
+                color={
+                  resultTier === 'excellent'
+                    ? theme.colors.successDark
+                    : resultTier === 'good'
+                      ? theme.colors.primaryDark
+                      : theme.colors.errorDark
+                }
+                size={20}
+              />
+            </Animated.View>
+            <View style={styles.resultHeaderText}>
+              <Text
+                testID="voice-result-tier"
+                style={[
+                  styles.resultTitle,
+                  resultTier === 'excellent'
+                    ? styles.excellentTitle
+                    : resultTier === 'good'
+                      ? styles.goodTitle
+                      : styles.retryTitle,
+                ]}
+              >
+                {resultTier === 'excellent'
+                  ? '👏 ביצוע מצוין!'
+                  : resultTier === 'good'
+                    ? '✓ עברת בהצלחה!'
+                    : '💪 כמעט! ננסה שוב'}
+              </Text>
+            </View>
+            <View style={styles.scorePill}>
+              <Text
+                style={[
+                  styles.scoreText,
+                  resultTier === 'excellent'
+                    ? styles.excellentScore
+                    : resultTier === 'good'
+                      ? styles.goodScore
+                      : styles.retryScore,
+                ]}
+              >
+                {Math.round(result.accuracyScore)}%
+              </Text>
+            </View>
+          </View>
           <Text style={styles.feedbackText}>{result.feedbackHebrew}</Text>
           {distinctHint && (
-            <View
+            <Animated.View
               testID="voice-refinement-hint"
+              entering={reducedMotion ? undefined : FadeIn.delay(80).duration(MICRO_MS)}
               style={[
                 styles.hintBox,
                 resultTier === 'good' ? styles.goodHintBox : styles.retryHintBox,
               ]}
             >
               <Text style={styles.hintText}>{distinctHint}</Text>
-            </View>
+            </Animated.View>
           )}
           <Text style={styles.detailsText}>
             דיוק צליל {Math.round(result.pitchAccuracy)}% · דיוק קצב {Math.round(result.timingAccuracy)}%
             {result.xpEarned ? ` · +${result.xpEarned} נקודות XP` : ''}
           </Text>
-        </View>
+        </Animated.View>
       )}
       {result && exampleAfterEvaluationUrl && (
         <AudioPlayerButton audioUrl={exampleAfterEvaluationUrl} label="השמעת הדוגמה" />
@@ -505,116 +805,218 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   compact: { marginTop: 0, gap: theme.spacing.xs },
-  controls: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: theme.spacing.xs },
-  compactRecordButton: { minWidth: 120, paddingHorizontal: theme.spacing.sm },
-  recordButton: {
-    minWidth: 190,
-    minHeight: 52,
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.primary,
+  controls: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: theme.spacing.md },
+  wideControls: {
+    width: '100%',
+  },
+  wideRecordWrapper: {
+    width: '100%',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  widePressable: {
+    width: '100%',
+  },
+  wideRecordButton: {
+    width: '100%',
+    minHeight: 58,
+    borderRadius: 17,
+    backgroundColor: '#1CB0F6',
+    borderBottomWidth: 5,
+    borderBottomColor: '#148ECC',
+    paddingHorizontal: theme.spacing.lg,
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    shadowColor: theme.colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
+    gap: theme.spacing.sm,
+    ...theme.shadows.sm,
+  },
+  wideRecordButtonActive: {
+    backgroundColor: theme.colors.error,
+    borderBottomColor: theme.colors.errorDark,
+  },
+  wideRecordLabel: {
+    color: '#0B2C45',
+    fontFamily: theme.typography.fonts.regular,
+    fontSize: 18,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  wideRecordLabelActive: {
+    color: '#FFFFFF',
+  },
+  recordActionWrapper: {
+    alignItems: 'center',
+    gap: theme.spacing.xs + 2,
+  },
+  recordPulseAnchor: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recordExpandingRing: {
+    position: 'absolute',
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    borderWidth: 3,
+    borderColor: theme.colors.primary,
+    backgroundColor: 'rgba(14, 165, 233, 0.14)',
+  },
+  recordHalo: {
+    padding: 5,
+    borderRadius: 9999,
+    borderWidth: 2,
+    borderColor: theme.colors.primarySoft,
+    backgroundColor: theme.colors.primaryLight,
+  },
+  recordHaloActive: {
+    borderColor: theme.colors.errorSoft,
+    backgroundColor: theme.colors.errorLight,
+  },
+  recordCircleButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: theme.colors.primary,
+    borderBottomWidth: 5,
+    borderBottomColor: theme.colors.primaryDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadows.md,
+  },
+  compactRecordCircleButton: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
   },
   recordButtonActive: {
     backgroundColor: theme.colors.error,
-    shadowColor: theme.colors.error,
+    borderBottomColor: theme.colors.errorDark,
   },
   recordButtonDisabled: {
-    opacity: 0.5,
+    opacity: 0.55,
   },
-  recordButtonText: {
-    color: theme.colors.textOnPrimary,
+  recordCaption: {
+    color: theme.colors.primaryDark,
     fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.md,
+    fontSize: theme.typography.sizes.sm,
     fontWeight: '700',
+    textAlign: 'center',
   },
-  stopButtonText: { color: theme.colors.textInverse },
+  recordCaptionActive: {
+    color: theme.colors.errorDark,
+  },
   helperText: {
     color: theme.colors.textSecondary,
     fontFamily: theme.typography.fonts.regular,
-    marginTop: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
     textAlign: 'center',
+    writingDirection: 'rtl',
   },
   errorText: {
-    color: theme.colors.error,
+    color: theme.colors.errorDark,
     fontFamily: theme.typography.fonts.regular,
-    marginTop: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
     textAlign: 'center',
+    writingDirection: 'rtl',
   },
   resultCard: {
     width: '100%',
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: 22,
     borderWidth: 1.5,
+    borderBottomWidth: 4,
     padding: theme.spacing.md,
-    marginTop: theme.spacing.md,
-    alignItems: 'center',
+    marginTop: theme.spacing.sm,
+    gap: theme.spacing.sm,
+    ...theme.shadows.sm,
   },
   excellentCard: {
     backgroundColor: theme.colors.successLight,
     borderColor: theme.colors.success,
+    borderBottomColor: theme.colors.successDark,
   },
   goodCard: {
     backgroundColor: theme.colors.primaryLight,
     borderColor: theme.colors.primary,
+    borderBottomColor: theme.colors.primaryDark,
   },
   retryCard: {
     backgroundColor: theme.colors.errorLight,
     borderColor: theme.colors.error,
+    borderBottomColor: theme.colors.errorDark,
+  },
+  resultHeaderRow: {
+    ...theme.layoutDirection.ltr,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: theme.spacing.sm + 2,
+  },
+  tierIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: theme.colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  excellentIconBadge: { borderWidth: 1, borderColor: '#A7F3D0' },
+  goodIconBadge: { borderWidth: 1, borderColor: theme.colors.primarySoft },
+  retryIconBadge: { borderWidth: 1, borderColor: theme.colors.errorSoft },
+  resultHeaderText: {
+    flex: 1,
   },
   resultTitle: {
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.md,
     fontWeight: '700',
     writingDirection: 'rtl',
-    textAlign: 'center',
+    textAlign: 'right',
   },
   excellentTitle: { color: theme.colors.successDark },
   goodTitle: { color: theme.colors.primaryDark },
   retryTitle: { color: theme.colors.errorDark },
+  scorePill: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.borderRadius.pill,
+    paddingHorizontal: theme.spacing.sm + 4,
+    paddingVertical: theme.spacing.xs,
+  },
   scoreText: {
-    fontSize: 34,
+    fontSize: 20,
     fontWeight: '800',
-    marginVertical: theme.spacing.xs,
   },
   excellentScore: { color: theme.colors.successDark },
   goodScore: { color: theme.colors.primaryDark },
   retryScore: { color: theme.colors.errorDark },
   feedbackText: {
-    color: theme.colors.textPrimary,
+    color: theme.colors.textOnPrimary,
     fontFamily: theme.typography.fonts.regular,
+    fontSize: theme.typography.sizes.sm + 1,
     writingDirection: 'rtl',
-    textAlign: 'center',
+    textAlign: 'right',
   },
   hintBox: {
     width: '100%',
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderRadius: theme.borderRadius.md,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
-    marginTop: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
   },
   goodHintBox: { borderColor: theme.colors.primarySoft },
-  retryHintBox: { borderColor: '#FECDD3' },
+  retryHintBox: { borderColor: theme.colors.errorSoft },
   hintText: {
     color: theme.colors.textPrimary,
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.sm,
     writingDirection: 'rtl',
-    textAlign: 'center',
+    textAlign: 'right',
   },
   detailsText: {
     color: theme.colors.textSecondary,
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.xs,
-    marginTop: theme.spacing.sm,
     writingDirection: 'rtl',
-    textAlign: 'center',
+    textAlign: 'right',
   },
 });

@@ -134,6 +134,9 @@ function createWarmedWebAudio(resolvedUrl: string): HTMLAudioElement {
   evictOldestMapEntry(webAudioCache, MAX_CACHED_AUDIO);
   const audio: HTMLAudioElement = new (window as any).Audio();
   audio.preload = 'auto';
+  audio.onerror = () => {
+    // Passive prefetch failures are cleaned up on demand when the user actually taps Play
+  };
   audio.src = resolvedUrl;
   try {
     audio.load?.();
@@ -190,7 +193,10 @@ export function acquirePreloadedWebAudio(resolvedUrl: string): HTMLAudioElement 
   }
 
   let audio = webAudioCache.get(resolvedUrl);
-  if (!audio) {
+  if (!audio || (audio as any).error) {
+    if (audio) {
+      webAudioCache.delete(resolvedUrl);
+    }
     audio = createWarmedWebAudio(resolvedUrl);
   }
 

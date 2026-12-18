@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import Redis from 'ioredis';
 import { ConfigService } from '@nestjs/config';
@@ -32,6 +32,48 @@ export class GamificationService {
     return `league:${tier}:${d.getUTCFullYear()}_W${weekNo}`;
   }
 
+  private computeNextStreak(user: {
+    streakCount: number;
+    longestStreak: number;
+    lastActiveDate: Date | null;
+  }) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let newStreak = user.streakCount;
+    const lastActive = user.lastActiveDate ? new Date(user.lastActiveDate) : null;
+
+    if (lastActive) {
+      lastActive.setHours(0, 0, 0, 0);
+      const diffDays = Math.round((today.getTime() - lastActive.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays === 1) {
+        newStreak += 1;
+      } else if (diffDays > 1) {
+        newStreak = 1; // Streak broken, restarted
+      }
+    } else {
+      newStreak = 1;
+    }
+
+    return {
+      newStreak,
+      longestStreak: Math.max(newStreak, user.longestStreak),
+    };
+  }
+
+  private async incrementUserXpInTx(tx: any, user: any, xpPoints: number) {
+    const { newStreak, longestStreak } = this.computeNextStreak(user);
+    return tx.user.update({
+      where: { id: user.id },
+      data: {
+        totalXp: { increment: xpPoints },
+        streakCount: newStreak,
+        longestStreak,
+        lastActiveDate: new Date(),
+      },
+    });
+  }
+
   /**
    * Adds XP to user in both atomic DB transaction and Redis ZSET weekly league
    */
@@ -40,36 +82,10 @@ export class GamificationService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BadRequestException('User not found');
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     // 2. Atomic DB transaction for XP and Streak
-    const updatedUser = await this.prisma.$transaction(async (tx) => {
-      let newStreak = user.streakCount;
-      const lastActive = user.lastActiveDate ? new Date(user.lastActiveDate) : null;
-
-      if (lastActive) {
-        lastActive.setHours(0, 0, 0, 0);
-        const diffDays = Math.round((today.getTime() - lastActive.getTime()) / (1000 * 60 * 60 * 24));
-        if (diffDays === 1) {
-          newStreak += 1;
-        } else if (diffDays > 1) {
-          newStreak = 1; // Streak broken, restarted
-        }
-      } else {
-        newStreak = 1;
-      }
-
-      return tx.user.update({
-        where: { id: userId },
-        data: {
-          totalXp: { increment: xpPoints },
-          streakCount: newStreak,
-          longestStreak: Math.max(newStreak, user.longestStreak),
-          lastActiveDate: new Date(),
-        },
-      });
-    });
+    const updatedUser = await this.prisma.$transaction(async (tx) =>
+      this.incrementUserXpInTx(tx, user, xpPoints),
+    );
 
     // 3. Update Redis ZSET for Weekly League Leaderboard
     try {
@@ -126,7 +142,7 @@ export class GamificationService {
   }
 
   /**
-   * Marks a lesson as completed, updates XP/streak, and persists UserProgress when lesson exists
+   * Marks a lesson as completed atomically & idempotently after verifying lesson existence.
    */
   async completeLesson(
     userId: string,
@@ -134,37 +150,133 @@ export class GamificationService {
     xpPoints: number = 20,
     score: number = 100,
   ) {
-    const updatedUser = await this.addXp(userId, xpPoints);
-    let progress = null;
+    const stars = score >= 90 ? 3 : score >= 75 ? 2 : 1;
 
-    const lesson = await this.prisma.lesson?.findUnique({ where: { id: lessonId } });
-    if (lesson) {
-      const stars = score >= 90 ? 3 : score >= 75 ? 2 : 1;
-      progress = await this.prisma.userProgress.upsert({
-        where: { userId_lessonId: { userId, lessonId } },
-        update: {
-          status: 'COMPLETED',
-          stars,
-          highScore: score,
-          completedAt: new Date(),
-        },
-        create: {
-          userId,
+    let result: {
+      user: any;
+      xpEarned: number;
+      alreadyCompleted: boolean;
+      lessonId: string;
+      progress: any;
+    };
+
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        const lesson = await tx.lesson?.findUnique({ where: { id: lessonId } });
+        if (!lesson) {
+          throw new NotFoundException(`השיעור לא נמצא (${lessonId})`);
+        }
+
+        const user = await tx.user.findUnique({ where: { id: userId } });
+        if (!user) {
+          throw new BadRequestException('User not found');
+        }
+
+        const existing = await tx.userProgress.findUnique({
+          where: { userId_lessonId: { userId, lessonId } },
+        });
+
+        if (existing && (existing.status === 'COMPLETED' || existing.status === 'MASTERED')) {
+          let latestProgress = existing;
+          if (stars > existing.stars || score > existing.highScore) {
+            latestProgress = await tx.userProgress.update({
+              where: { userId_lessonId: { userId, lessonId } },
+              data: {
+                stars: Math.max(existing.stars, stars),
+                highScore: Math.max(existing.highScore, score),
+              },
+            });
+          }
+          return {
+            user,
+            xpEarned: 0,
+            alreadyCompleted: true,
+            lessonId,
+            progress: latestProgress,
+          };
+        }
+
+        let progress: any;
+        if (!existing) {
+          progress = await tx.userProgress.create({
+            data: {
+              userId,
+              lessonId,
+              status: 'COMPLETED',
+              stars,
+              highScore: score,
+              completedAt: new Date(),
+            },
+          });
+        } else {
+          const updated = await tx.userProgress.updateMany({
+            where: {
+              userId,
+              lessonId,
+              status: { notIn: ['COMPLETED', 'MASTERED'] },
+            },
+            data: {
+              status: 'COMPLETED',
+              stars,
+              highScore: score,
+              completedAt: new Date(),
+            },
+          });
+          if (updated.count === 0) {
+            const currentProgress = await tx.userProgress.findUnique({
+              where: { userId_lessonId: { userId, lessonId } },
+            });
+            return {
+              user,
+              xpEarned: 0,
+              alreadyCompleted: true,
+              lessonId,
+              progress: currentProgress,
+            };
+          }
+          progress = await tx.userProgress.findUnique({
+            where: { userId_lessonId: { userId, lessonId } },
+          });
+        }
+
+        const updatedUser = await this.incrementUserXpInTx(tx, user, xpPoints);
+        return {
+          user: updatedUser,
+          xpEarned: xpPoints,
+          alreadyCompleted: false,
           lessonId,
-          status: 'COMPLETED',
-          stars,
-          highScore: score,
-          completedAt: new Date(),
-        },
+          progress,
+        };
       });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const [user, progress] = await Promise.all([
+          this.prisma.user.findUnique({ where: { id: userId } }),
+          this.prisma.userProgress.findUnique({
+            where: { userId_lessonId: { userId, lessonId } },
+          }),
+        ]);
+        return {
+          user,
+          xpEarned: 0,
+          alreadyCompleted: true,
+          lessonId,
+          progress,
+        };
+      }
+      throw err;
     }
 
-    return {
-      user: updatedUser,
-      xpEarned: xpPoints,
-      lessonId,
-      progress,
-    };
+    if (result.xpEarned > 0 && result.user) {
+      try {
+        const leagueKey = this.getWeeklyLeagueKey(result.user.leagueTier);
+        await this.redisClient.zincrby(leagueKey, result.xpEarned, userId);
+      } catch {
+        // Redis fallback / offline mode during initial setup
+      }
+    }
+
+    return result;
   }
 
   /**

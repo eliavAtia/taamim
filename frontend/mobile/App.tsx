@@ -4,11 +4,22 @@
  * ומנהלת את הניתוב הראשי בין מסך התחברות (LoginScreen) למסך הבית הראשי (MainTabNavigator).
  */
 import React from 'react';
-import { I18nManager, Platform, StatusBar, Text, View, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  I18nManager,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MainTabNavigator } from './src/navigation/MainTabNavigator';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
+import { theme } from './src/theme';
 
 // אכיפת פריסת מימין-לשמאל (RTL) עבור השפה העברית בצורה בטוחה
 try {
@@ -86,25 +97,69 @@ function NavigationRoot() {
  * ומספקת את הקונטקסט של ניהול המשתמש (AuthProvider).
  */
 export default function App() {
+  const { width } = useWindowDimensions();
+  const isWideWebFrame = Platform.OS === 'web' && width >= 540;
+
   React.useEffect(() => {
-    if (Platform.OS === 'web') document.documentElement.lang = 'he';
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.documentElement.lang = 'he';
+    document.body.style.backgroundColor = theme.colors.canvasOuter;
+    const styleId = 'taamim-web-polish-styles';
+    if (!document.getElementById(styleId)) {
+      const styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = [
+        '::selection { background-color: #BAE6FD; color: #0F172A; }',
+        'input, textarea { caret-color: #0EA5E9; }',
+        '::-webkit-scrollbar { width: 6px; height: 6px; }',
+        '::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }',
+      ].join('\n');
+      document.head.appendChild(styleEl);
+    }
   }, []);
+
   return (
     <ErrorBoundary>
-      <SafeAreaProvider initialMetrics={initialWindowMetrics} style={styles.appRoot}>
-        <StatusBar barStyle="dark-content" />
-        <AuthProvider>
-          <NavigationRoot />
-        </AuthProvider>
-      </SafeAreaProvider>
+      <ReducedMotionConfig mode={ReduceMotion.System} />
+      <View style={[styles.outerCanvas, isWideWebFrame && styles.outerCanvasFramed]}>
+        <SafeAreaProvider
+          initialMetrics={initialWindowMetrics}
+          style={[styles.appRoot, isWideWebFrame && styles.webMobileFrame]}
+        >
+          <StatusBar barStyle="dark-content" />
+          <AuthProvider>
+            <NavigationRoot />
+          </AuthProvider>
+        </SafeAreaProvider>
+      </View>
     </ErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
+  outerCanvas: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  outerCanvasFramed: {
+    backgroundColor: theme.colors.canvasOuter,
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+  },
   appRoot: {
     flex: 1,
-    backgroundColor: '#F0F9FF',
+    width: '100%',
+    backgroundColor: theme.colors.background,
+  },
+  webMobileFrame: {
+    maxWidth: 480,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: '#DCE7F2',
+    ...theme.shadows.lg,
   },
   errorContainer: {
     flex: 1,

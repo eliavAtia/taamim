@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -6,10 +6,19 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { theme } from '../../theme';
 import { useLessonTypography } from '../../theme/useLessonTypography';
+import { RING_TIMING } from '../../constants/motion';
+import { hapticError, hapticSuccess } from '../../utils/haptics';
 import { PathIcon } from '../PathIcon';
+import { TactileButton } from '../ui/TactileButton';
 
 export type ExerciseStatus = 'idle' | 'ready' | 'correct' | 'wrong';
 
@@ -45,6 +54,11 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
   onAction,
 }) => {
   const { heading, body } = useLessonTypography();
+  const reducedMotion = useReducedMotion();
+  const [trackWidth, setTrackWidth] = useState(0);
+  const progressValue = useSharedValue(Math.min(Math.max(progress, 0.05), 1));
+  const prevStatusRef = useRef<ExerciseStatus>(status);
+
   const isCorrect = status === 'correct';
   const isWrong = status === 'wrong';
   const hasFeedback = isCorrect || isWrong;
@@ -52,19 +66,36 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
   const defaultFeedback = isCorrect ? '✓ נכון!' : '✕ נסה שוב';
   const displayedFeedback = feedbackText || defaultFeedback;
 
-  const buttonStyle = () => {
-    if (buttonDisabled) return styles.buttonDisabled;
-    if (isCorrect) return styles.buttonCorrect;
-    if (isWrong) return styles.buttonWrong;
-    return styles.buttonPrimary;
-  };
-
-  const buttonTextStyle = () => {
-    if (buttonDisabled) return styles.buttonTextDisabled;
-    return styles.buttonText;
-  };
-
   const clampedProgress = Math.min(Math.max(progress, 0.05), 1);
+
+  useEffect(() => {
+    progressValue.value = reducedMotion
+      ? clampedProgress
+      : withTiming(clampedProgress, RING_TIMING);
+  }, [clampedProgress, progressValue, reducedMotion]);
+
+  useEffect(() => {
+    if (prevStatusRef.current !== status) {
+      if (status === 'correct') {
+        hapticSuccess();
+      } else if (status === 'wrong') {
+        hapticError();
+      }
+      prevStatusRef.current = status;
+    }
+  }, [status]);
+
+  const progressFillStyle = useAnimatedStyle(() => {
+    if (trackWidth <= 0) {
+      return { opacity: 0 };
+    }
+    return {
+      opacity: 1,
+      transform: [{ translateX: (1 - progressValue.value) * trackWidth }],
+    };
+  });
+
+  const actionVariant = isCorrect ? 'success' : isWrong ? 'danger' : 'primary';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
@@ -91,8 +122,13 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
       </View>
 
       <View style={styles.progressRow}>
-        <View style={styles.progressTrack} accessibilityRole="progressbar" accessibilityValue={{ now: Math.round(progress * 100) }}>
-          <View style={[styles.progressFill, { width: `${clampedProgress * 100}%` }]} />
+        <View
+          style={styles.progressTrack}
+          accessibilityRole="progressbar"
+          accessibilityValue={{ now: Math.round(progress * 100) }}
+          onLayout={({ nativeEvent }) => setTrackWidth(nativeEvent.layout.width)}
+        >
+          <Animated.View style={[styles.progressFill, progressFillStyle]} />
         </View>
         <Text style={[styles.category, body]}>{category}</Text>
       </View>
@@ -126,16 +162,23 @@ export const ExerciseLayout: React.FC<ExerciseLayoutProps> = ({
           </View>
         )}
 
-        <TouchableOpacity
-          style={[styles.actionButton, buttonStyle()]}
+        <TactileButton
+          variant={actionVariant}
           disabled={buttonDisabled}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: buttonDisabled }}
+          accessibilityLabel={buttonLabel}
           onPress={onAction}
-          activeOpacity={0.85}
+          style={styles.actionButtonWrapper}
         >
-          <Text style={[styles.baseButtonText, heading, buttonTextStyle()]}>{buttonLabel}</Text>
-        </TouchableOpacity>
+          <Text
+            style={[
+              styles.baseButtonText,
+              heading,
+              buttonDisabled ? styles.buttonTextDisabled : styles.buttonText,
+            ]}
+          >
+            {buttonLabel}
+          </Text>
+        </TactileButton>
       </View>
     </SafeAreaView>
   );
@@ -146,12 +189,13 @@ const font = theme.typography.fonts.regular;
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.background,
   },
   header: {
     ...theme.layoutDirection.ltr,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.md,
     gap: theme.spacing.md,
@@ -162,20 +206,28 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.sizes.sm,
     color: theme.colors.textSecondary,
     textAlign: 'right',
+    writingDirection: 'rtl',
   },
   progressRow: {
     ...theme.layoutDirection.ltr,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.lg,
+    paddingBottom: theme.spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
   },
   category: {
     fontFamily: font,
+    fontSize: theme.typography.sizes.xs,
     color: theme.colors.primaryDark,
-    backgroundColor: theme.colors.backgroundSecondary,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+    paddingHorizontal: theme.spacing.sm + 4,
+    paddingVertical: theme.spacing.xs + 1,
     borderRadius: theme.borderRadius.pill,
     overflow: 'hidden',
   },
@@ -183,6 +235,8 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
     borderRadius: theme.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -190,37 +244,40 @@ const styles = StyleSheet.create({
   progressTrack: {
     ...theme.layoutDirection.rtl,
     flex: 1,
-    height: 8,
+    height: 11,
     borderRadius: theme.borderRadius.pill,
-    backgroundColor: theme.colors.locked,
+    backgroundColor: theme.colors.primaryLight,
     overflow: 'hidden',
   },
   progressFill: {
+    width: '100%',
     height: '100%',
     borderRadius: theme.borderRadius.pill,
     backgroundColor: theme.colors.primary,
   },
   heartsBadge: {
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.sm + 2,
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.spacing.sm + 4,
     paddingVertical: theme.spacing.xs,
     borderRadius: theme.borderRadius.pill,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    gap: theme.spacing.xs,
+    borderColor: theme.colors.borderSubtle,
+    gap: theme.spacing.xs + 2,
   },
   heartText: {
     fontFamily: font,
     fontSize: theme.typography.sizes.sm,
-    color: theme.colors.heartRed,
+    color: theme.colors.errorDark,
   },
   instructionText: {
     fontFamily: font,
     fontSize: theme.typography.sizes.xl,
-    color: theme.colors.textPrimary,
+    color: theme.colors.textOnPrimary,
     textAlign: 'right',
+    writingDirection: 'rtl',
   },
   scrollView: {
     flex: 1,
@@ -236,14 +293,14 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: 'center',
     paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
+    paddingVertical: theme.spacing.md + 4,
     alignItems: 'center',
   },
   footer: {
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.md,
-    borderTopWidth: 2,
-    borderTopColor: theme.colors.border,
+    borderTopWidth: 1.5,
+    borderTopColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
   },
   footerCorrect: {
@@ -259,8 +316,9 @@ const styles = StyleSheet.create({
   },
   feedbackText: {
     fontFamily: font,
-    fontSize: theme.typography.sizes.lg,
+    fontSize: theme.typography.sizes.md + 1,
     textAlign: 'right',
+    writingDirection: 'rtl',
   },
   feedbackTextCorrect: {
     color: theme.colors.successDark,
@@ -268,14 +326,10 @@ const styles = StyleSheet.create({
   feedbackTextWrong: {
     color: theme.colors.errorDark,
   },
-  actionButton: {
+  actionButtonWrapper: {
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
-    borderRadius: theme.borderRadius.md,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   buttonPrimary: {
     backgroundColor: theme.colors.primary,
@@ -295,7 +349,8 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     backgroundColor: theme.colors.locked,
-    borderBottomWidth: 0,
+    borderBottomWidth: 3,
+    borderBottomColor: theme.colors.lockedDark,
     elevation: 0,
     shadowOpacity: 0,
   },
@@ -307,6 +362,6 @@ const styles = StyleSheet.create({
     color: theme.colors.textOnPrimary,
   },
   buttonTextDisabled: {
-    color: theme.colors.textMuted,
+    color: theme.colors.textSecondary,
   },
 });

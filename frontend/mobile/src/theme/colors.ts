@@ -3,22 +3,30 @@
  */
 const palette = {
   white: '#FFFFFF',
+  canvasOuter: '#EDF3F8',
+  canvasWarm: '#F8FAFC',
+  borderSubtle: '#E6EEF5',
   skyBg: '#F0F9FF',
   sky50: '#E0F2FE',
   sky200: '#BAE6FD',
+  sky300: '#7DD3FC',
   sky400: '#38BDF8',
   sky500: '#0EA5E9',
+  sky600: '#0284C7',
   sky700: '#0369A1',
   green: '#10B981',
   greenLight: '#D1FAE5',
   greenDark: '#047857',
   rose: '#F43F5E',
   roseLight: '#FFE4E6',
+  roseSoft: '#FECDD3',
   roseDark: '#BE123C',
   amber: '#F59E0B',
   amberLight: '#FEF3C7',
+  amberDark: '#92400E',
   orange: '#F97316',
   slate700: '#334155',
+  slate600: '#52647A',
   slate500: '#64748B',
   slate400: '#94A3B8',
   slate300: '#CBD5E1',
@@ -33,6 +41,7 @@ export const colors = {
   primarySoft: palette.sky200,
   primaryBright: palette.sky400,
   primaryDark: palette.sky700,
+  primaryBorderDepth: palette.sky600,
 
   // Status
   success: palette.green,
@@ -40,8 +49,11 @@ export const colors = {
   successDark: palette.greenDark,
   error: palette.rose,
   errorLight: palette.roseLight,
+  errorSoft: palette.roseSoft,
   errorDark: palette.roseDark,
   warning: palette.amber,
+  warningLight: palette.amberLight,
+  warningDark: palette.amberDark,
   info: palette.sky500,
 
   // Gamification
@@ -51,7 +63,9 @@ export const colors = {
   cantorOrange: palette.amber,
 
   // Surfaces
-  background: palette.white,
+  canvasOuter: palette.canvasOuter,
+  canvasWarm: palette.canvasWarm,
+  background: palette.canvasWarm,
   backgroundSecondary: palette.skyBg,
   surface: palette.white,
   surfaceCard: palette.skyBg,
@@ -62,22 +76,23 @@ export const colors = {
 
   // Borders
   border: palette.slate200,
+  borderSubtle: palette.borderSubtle,
   borderLight: palette.sky200,
   borderDark: palette.slate300,
 
   // Text
   textPrimary: palette.slate700,
-  textSecondary: palette.slate500,
-  textMuted: palette.slate400,
+  textSecondary: palette.slate600,
+  textMuted: palette.slate500,
   textDark: palette.slate700,
   textInverse: palette.white,
   textOnPrimary: '#0F172A',
 
   // Inputs
-  inputBackground: palette.skyBg,
-  inputBorder: palette.sky200,
+  inputBackground: palette.canvasWarm,
+  inputBorder: palette.slate300,
   inputText: palette.slate700,
-  placeholderText: palette.slate400,
+  placeholderText: palette.slate500,
 
   // Legacy aliases (kept for backward compatibility with older screens)
   moroccanGold: palette.sky500,

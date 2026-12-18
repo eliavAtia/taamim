@@ -232,7 +232,7 @@ describe('VoicePracticePanel', () => {
 
   it('calls onAttemptStarted and unlocks example audio after evaluation while keeping 3-tier result card', async () => {
     const onAttemptStarted = jest.fn();
-    const { getByLabelText, getByText, queryByLabelText, getByTestId } = await render(
+    const { getByLabelText, getByText, queryByLabelText, queryByText, getByTestId } = await render(
       <VoicePracticePanel
         userId="user-david"
         referenceRecordingId="maarich-verse-08"
@@ -244,6 +244,7 @@ describe('VoicePracticePanel', () => {
 
     expect(getByLabelText('השמע את הטעם')).toBeTruthy();
     expect(queryByLabelText('השמעת הדוגמה')).toBeNull();
+    expect(queryByText(/לא הצלחנו|לא ניתן/)).toBeNull();
 
     await fireEvent.press(getByLabelText('התחלת הקלטת הטעם'));
     expect(onAttemptStarted).toHaveBeenCalledTimes(1);

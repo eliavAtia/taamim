@@ -20,7 +20,7 @@ export const borderRadius = {
   pill: 9999,
 } as const;
 
-const softShadow = (opacity: number, radius: number, height: number, elevation: number, color = '#0EA5E9') => ({
+const softShadow = (opacity: number, radius: number, height: number, elevation: number, color = '#0F172A') => ({
   shadowColor: color,
   shadowOffset: { width: 0, height },
   shadowOpacity: opacity,
@@ -30,13 +30,13 @@ const softShadow = (opacity: number, radius: number, height: number, elevation: 
 
 export const shadows = {
   none: softShadow(0, 0, 0, 0, 'transparent'),
-  sm: softShadow(0.08, 4, 2, 1),
-  md: softShadow(0.12, 10, 4, 3),
-  lg: softShadow(0.18, 16, 8, 6),
-  primaryGlow: softShadow(0.3, 10, 4, 5),
-  successGlow: softShadow(0.3, 8, 4, 4, '#10B981'),
+  sm: softShadow(0.05, 6, 2, 1),
+  md: softShadow(0.08, 12, 4, 3),
+  lg: softShadow(0.12, 20, 8, 6),
+  primaryGlow: softShadow(0.18, 10, 4, 4, '#0369A1'),
+  successGlow: softShadow(0.18, 10, 4, 4, '#047857'),
   // Legacy alias
-  goldGlow: softShadow(0.3, 10, 4, 5),
+  goldGlow: softShadow(0.16, 10, 4, 4, '#0369A1'),
 } as const;
 
 export type Spacing = typeof spacing;

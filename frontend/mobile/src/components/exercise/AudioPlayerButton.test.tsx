@@ -5,6 +5,7 @@ import { AudioPlayerButton, resolveAudioUrl } from './AudioPlayerButton';
 import { API_BASE_URL } from '../../config/api';
 
 const mockPlay = jest.fn();
+const mockReplace = jest.fn();
 const mockSeekTo = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('expo-audio', () => ({
@@ -18,6 +19,7 @@ describe('AudioPlayerButton', () => {
     jest.clearAllMocks();
     (useAudioPlayer as jest.Mock).mockReturnValue({
       play: mockPlay,
+      replace: mockReplace,
       seekTo: mockSeekTo,
     });
     (useAudioPlayerStatus as jest.Mock).mockReturnValue({
@@ -109,5 +111,32 @@ describe('AudioPlayerButton', () => {
     expect(first.play).toHaveBeenCalledTimes(1);
     expect(first.pause).toHaveBeenCalledTimes(1);
     expect(second.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides preload playback error before user taps play, shows it only on explicit failed attempt, and clears on audioUrl change', async () => {
+    (useAudioPlayerStatus as jest.Mock).mockReturnValue({
+      playing: false,
+      currentTime: 0,
+      duration: 0,
+      error: 'Network preload failed',
+    });
+
+    const screen = await render(
+      <AudioPlayerButton audioUrl="/audio/reference-recordings/taam-sound-maarich/file" />,
+    );
+
+    // Passive preload error must NEVER show before user explicitly taps Play
+    expect(screen.queryByText('לא הצלחנו לטעון את ההקלטה')).toBeNull();
+
+    // Explicit tap reveals the error if playback still has an error
+    await fireEvent.press(screen.getByLabelText('השמעת הקלטת הטעם'));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('לא הצלחנו לטעון את ההקלטה')).toBeTruthy();
+
+    // Switching exercises/audioUrl clears the previous error state until another tap fails
+    await screen.rerender(
+      <AudioPlayerButton audioUrl="/audio/reference-recordings/taam-sound-tarha/file" />,
+    );
+    expect(screen.queryByText('לא הצלחנו לטעון את ההקלטה')).toBeNull();
   });
 });

@@ -1,379 +1,510 @@
 /**
  * מסך כניסה והרשמה (Login & Registration Screen).
- * מעוצב בסגנון אותנטי בהשראת מסורת קזבלנקה, פאס ומרקש (עיטור כתר מרוקאי וזהב).
- * תומך בהתחברות רגילה, פתיחת חשבון חדש, וכפתור "כניסת דמו מהירה" (Demo Mode) לבדיקות ללא צורך בהקלדה.
+ * תומך בהתחברות רגילה, הרשמה לחשבון חדש וכניסת דמו מהירה,
+ * בשפה הוויזואלית האחידה של "טעמים" (תכלת שמיים, קלפים לבנים מוגבהים ופריסת RTL מלאה).
  */
 import React, { useState } from 'react';
 import {
-  StyleSheet,
-  Text,
-  View,
-  TextInput,
-  TouchableOpacity,
+  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  ActivityIndicator,
-  I18nManager,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { theme } from '../theme';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { PathIcon } from '../components/PathIcon';
+import { TactileButton } from '../components/ui/TactileButton';
+import { createGentleShakeSequence, TRANSITION_MS } from '../constants/motion';
+import { getTropeAssets } from '../constants/tropeAssets';
 import { useAuth } from '../context/AuthContext';
+import { theme } from '../theme';
+import { useLessonTypography } from '../theme/useLessonTypography';
+import { hapticError, hapticSelect } from '../utils/haptics';
 
-// אכיפת תצוגת RTL מלאה
-if (!I18nManager.isRTL) {
-  I18nManager.forceRTL(true);
-}
+type FocusedField = 'displayName' | 'email' | 'password' | null;
+
+const WEB_INPUT_NO_OUTLINE =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined;
 
 export const LoginScreen: React.FC = () => {
   const { login, register, loginAsDemo, isLoading } = useAuth();
+  const { heading, body } = useLessonTypography();
+  const reducedMotion = useReducedMotion();
+  const shakeX = useSharedValue(0);
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [email, setEmail] = useState('david@taamim.app');
   const [password, setPassword] = useState('123456');
   const [displayName, setDisplayName] = useState('');
+  const [focusedField, setFocusedField] = useState<FocusedField>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  /**
-   * שליחת טופס התחברות או הרשמה:
-   * בודק תקינות שדות ושולח בקשת אימות לשרת ה-API.
-   */
+  const emblemSymbol = getTropeAssets('אתנח')?.symbol;
+
+  const formShakeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shakeX.value }],
+  }));
+
+  const triggerErrorFeedback = (message: string) => {
+    setErrorMessage(message);
+    hapticError();
+    shakeX.value = createGentleShakeSequence(reducedMotion);
+  };
+
   const handleSubmit = async () => {
     setErrorMessage(null);
-    if (!email || !password) {
-      setErrorMessage('נא למלא את כל השדות');
+    if (!email.trim() || !password) {
+      triggerErrorFeedback('נא למלא את כל השדות');
       return;
     }
 
-    if (isRegisterMode && !displayName) {
-      setErrorMessage('נא להזין שם מלא');
+    if (isRegisterMode && !displayName.trim()) {
+      triggerErrorFeedback('נא להזין שם מלא');
       return;
     }
 
     const result = isRegisterMode
-      ? await register(email, password, displayName)
-      : await login(email, password);
+      ? await register(email.trim(), password, displayName.trim())
+      : await login(email.trim(), password);
 
     if (!result.success) {
-      setErrorMessage(result.error || 'הפעולה נכשלה, נא לנסות שוב');
+      triggerErrorFeedback(result.error || 'הפעולה נכשלה, נא לנסות שוב');
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.keyboardContainer}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Moroccan Emblem & Brand Header */}
-        <View style={styles.brandContainer}>
-          <View style={styles.emblemBadge}>
-            <Text style={styles.emblemIcon}>👑</Text>
-          </View>
-          <Text style={styles.brandTitle}>טְעָמִים</Text>
-          <Text style={styles.brandSubtitle}>
-            לימוד טעמי המקרא במסורת יהדות מרוקו
-          </Text>
-          <View style={styles.goldDivider} />
-        </View>
-
-        {/* Auth Mode Toggle */}
-        <View style={styles.modeToggleContainer}>
-          <TouchableOpacity
-            style={[
-              styles.toggleTab,
-              !isRegisterMode && styles.activeToggleTab,
-            ]}
-            onPress={() => {
-              setIsRegisterMode(false);
-              setErrorMessage(null);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.toggleTabText,
-                !isRegisterMode && styles.activeToggleTabText,
-              ]}
-            >
-              התחברות
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.toggleTab,
-              isRegisterMode && styles.activeToggleTab,
-            ]}
-            onPress={() => {
-              setIsRegisterMode(true);
-              setErrorMessage(null);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.toggleTabText,
-                isRegisterMode && styles.activeToggleTabText,
-              ]}
-            >
-              הרשמה
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Form Card */}
-        <View style={styles.formCard}>
-          {errorMessage && (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
-          )}
-
-          {isRegisterMode && (
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>שם מלא</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="לדוגמה: יוסף כהן"
-                placeholderTextColor={theme.colors.placeholderText}
-                value={displayName}
-                onChangeText={setDisplayName}
-                textAlign="right"
-                autoCapitalize="words"
-              />
-            </View>
-          )}
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>כתובת אימייל</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="name@example.com"
-              placeholderTextColor={theme.colors.placeholderText}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlign="right"
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>סיסמה</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="••••••••"
-              placeholderTextColor={theme.colors.placeholderText}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              textAlign="right"
-            />
-          </View>
-
-          <TouchableOpacity
-            style={[styles.submitButton, isLoading && styles.submitButtonDisabled]}
-            onPress={handleSubmit}
-            disabled={isLoading}
-            activeOpacity={0.85}
-          >
-            {isLoading ? (
-              <ActivityIndicator color={theme.colors.textOnGold} size="small" />
-            ) : (
-              <Text style={styles.submitButtonText}>
-                {isRegisterMode ? 'צור חשבון והתחל ללמוד' : 'כניסה למערכת'}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.centeredColumn}>
+            {/* Brand Header */}
+            <View style={styles.brandContainer}>
+              <View style={styles.emblemBadge} accessible={false}>
+                {emblemSymbol ? (
+                  <Image
+                    source={emblemSymbol}
+                    style={styles.emblemSymbolImage}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <PathIcon name="musicNote" color={theme.colors.primaryDark} size={32} />
+                )}
+              </View>
+              <Text accessibilityRole="header" style={[styles.brandTitle, heading]}>
+                טְעָמִים
               </Text>
-            )}
-          </TouchableOpacity>
+              <Text style={[styles.brandSubtitle, body]}>
+                לימוד טעמי המקרא במסורת יהדות מרוקו
+              </Text>
+              <View style={styles.traditionPill}>
+                <PathIcon name="sparkles" color={theme.colors.primaryDark} size={14} />
+                <Text style={[styles.traditionPillText, body]}>
+                  מסורת קזבלנקה, פאס, מקנס ומרקש
+                </Text>
+              </View>
+            </View>
 
-          <TouchableOpacity
-            style={styles.demoButton}
-            onPress={loginAsDemo}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.demoButtonText}>⚡ כניסה מיידית לבדיקה (דמו)</Text>
-          </TouchableOpacity>
-        </View>
+            {/* Elevated Auth Form Card */}
+            <Animated.View
+              entering={reducedMotion ? undefined : FadeInDown.duration(TRANSITION_MS)}
+              style={[styles.formCard, formShakeStyle]}
+            >
+              {/* RTL Segmented Mode Toggle */}
+              <View style={styles.modeToggleContainer} accessibilityRole="tablist">
+                <TouchableOpacity
+                  style={[styles.toggleTab, !isRegisterMode && styles.activeToggleTab]}
+                  onPress={() => {
+                    hapticSelect();
+                    setIsRegisterMode(false);
+                    setErrorMessage(null);
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: !isRegisterMode }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.toggleTabText,
+                      body,
+                      !isRegisterMode && [styles.activeToggleTabText, heading],
+                    ]}
+                  >
+                    התחברות
+                  </Text>
+                </TouchableOpacity>
 
-        {/* Footer info */}
-        <View style={styles.footerContainer}>
-          <Text style={styles.footerText}>
-            בהשראת מסורת קזבלנקה, פאס, מקנס ומרקש
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+                <TouchableOpacity
+                  style={[styles.toggleTab, isRegisterMode && styles.activeToggleTab]}
+                  onPress={() => {
+                    hapticSelect();
+                    setIsRegisterMode(true);
+                    setErrorMessage(null);
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isRegisterMode }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.toggleTabText,
+                      body,
+                      isRegisterMode && [styles.activeToggleTabText, heading],
+                    ]}
+                  >
+                    הרשמה
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {errorMessage && (
+                <View
+                  testID="login-error-banner"
+                  accessibilityLiveRegion="polite"
+                  style={styles.errorBanner}
+                >
+                  <Text style={[styles.errorText, body]}>{errorMessage}</Text>
+                </View>
+              )}
+
+              {isRegisterMode && (
+                <View style={styles.inputGroup}>
+                  <Text style={[styles.inputLabel, heading]}>שם מלא</Text>
+                  <TextInput
+                    testID="login-display-name-input"
+                    style={[
+                      styles.input,
+                      body,
+                      WEB_INPUT_NO_OUTLINE,
+                      focusedField === 'displayName' && styles.inputFocused,
+                    ]}
+                    placeholder="לדוגמה: יוסף כהן"
+                    placeholderTextColor={theme.colors.placeholderText}
+                    value={displayName}
+                    onChangeText={setDisplayName}
+                    onFocus={() => setFocusedField('displayName')}
+                    onBlur={() => setFocusedField(null)}
+                    textAlign="right"
+                    autoCapitalize="words"
+                    accessibilityLabel="שם מלא"
+                  />
+                </View>
+              )}
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, heading]}>כתובת אימייל</Text>
+                <TextInput
+                  testID="login-email-input"
+                  style={[
+                    styles.input,
+                    body,
+                    WEB_INPUT_NO_OUTLINE,
+                    focusedField === 'email' && styles.inputFocused,
+                  ]}
+                  placeholder="name@example.com"
+                  placeholderTextColor={theme.colors.placeholderText}
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => setFocusedField('email')}
+                  onBlur={() => setFocusedField(null)}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textAlign="right"
+                  accessibilityLabel="כתובת אימייל"
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, heading]}>סיסמה</Text>
+                <TextInput
+                  testID="login-password-input"
+                  style={[
+                    styles.input,
+                    body,
+                    WEB_INPUT_NO_OUTLINE,
+                    focusedField === 'password' && styles.inputFocused,
+                  ]}
+                  placeholder="••••••••"
+                  placeholderTextColor={theme.colors.placeholderText}
+                  value={password}
+                  onChangeText={setPassword}
+                  onFocus={() => setFocusedField('password')}
+                  onBlur={() => setFocusedField(null)}
+                  secureTextEntry
+                  textAlign="right"
+                  accessibilityLabel="סיסמה"
+                />
+              </View>
+
+              <TactileButton
+                testID="login-submit-button"
+                variant="primary"
+                onPress={handleSubmit}
+                disabled={isLoading}
+                accessibilityLabel={isRegisterMode ? 'צור חשבון והתחל ללמוד' : 'כניסה למערכת'}
+                contentStyle={styles.submitButton}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color={theme.colors.textOnPrimary} size="small" />
+                ) : (
+                  <Text style={[styles.submitButtonText, heading]}>
+                    {isRegisterMode ? 'צור חשבון והתחל ללמוד' : 'כניסה למערכת'}
+                  </Text>
+                )}
+              </TactileButton>
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={[styles.dividerLabel, body]}>או</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <TactileButton
+                testID="login-demo-button"
+                variant="secondary"
+                onPress={loginAsDemo}
+                accessibilityLabel="כניסה מיידית לבדיקה (דמו)"
+                contentStyle={styles.demoButton}
+              >
+                <PathIcon name="bolt" color={theme.colors.primaryDark} size={18} />
+                <Text style={[styles.demoButtonText, heading]}>כניסה מיידית לבדיקה (דמו)</Text>
+              </TactileButton>
+            </Animated.View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 };
 
+const fontRegular = theme.typography.fonts.regular;
+
 const styles = StyleSheet.create({
-  keyboardContainer: {
+  safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  keyboardContainer: {
+    flex: 1,
+  },
   scrollContent: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.xl,
-    justifyContent: 'center',
     flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md + 4,
+    paddingVertical: theme.spacing.lg,
+  },
+  centeredColumn: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    gap: theme.spacing.lg,
   },
   brandContainer: {
     alignItems: 'center',
-    marginBottom: theme.spacing.lg,
+    gap: theme.spacing.xs + 2,
   },
   emblemBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: theme.borderRadius.pill,
-    backgroundColor: theme.colors.surfaceCard,
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    backgroundColor: theme.colors.primaryLight,
     borderWidth: 2,
-    borderColor: theme.colors.moroccanGold,
+    borderBottomWidth: 4,
+    borderColor: theme.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: theme.spacing.sm,
-    ...theme.shadows.goldGlow,
+    marginBottom: theme.spacing.xs,
+    ...theme.shadows.sm,
   },
-  emblemIcon: {
-    fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.xl,
+  emblemSymbolImage: {
+    width: 44,
+    height: 44,
   },
   brandTitle: {
-    fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.xxl + 4,
-    color: theme.colors.moroccanGold,
-    fontWeight: theme.typography.weights.bold,
+    fontFamily: fontRegular,
+    fontSize: 34,
+    color: theme.colors.primaryDark,
+    fontWeight: '700',
     textAlign: 'center',
-    letterSpacing: 1,
   },
   brandSubtitle: {
-    fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.sm,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginTop: theme.spacing.xs,
-  },
-  goldDivider: {
-    width: 80,
-    height: 3,
-    backgroundColor: theme.colors.moroccanGold,
-    borderRadius: theme.borderRadius.pill,
-    marginTop: theme.spacing.md,
-  },
-  modeToggleContainer: {
-    flexDirection: 'row',
-    backgroundColor: theme.colors.surfaceCard,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.xs,
-    marginBottom: theme.spacing.lg,
-  },
-  toggleTab: {
-    flex: 1,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    alignItems: 'center',
-  },
-  activeToggleTab: {
-    backgroundColor: theme.colors.royalBlue,
-  },
-  toggleTabText: {
-    fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.sm,
-    fontWeight: theme.typography.weights.semibold,
-    color: theme.colors.textSecondary,
-  },
-  activeToggleTabText: {
+    fontFamily: fontRegular,
+    fontSize: theme.typography.sizes.md,
     color: theme.colors.textPrimary,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+  },
+  traditionPill: {
+    marginTop: theme.spacing.xs,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: theme.spacing.xs + 2,
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+    borderRadius: theme.borderRadius.pill,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs + 2,
+  },
+  traditionPillText: {
+    fontFamily: fontRegular,
+    fontSize: theme.typography.sizes.xs,
+    color: theme.colors.primaryDark,
+    writingDirection: 'rtl',
   },
   formCard: {
     backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.xl,
+    borderWidth: 1.5,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: 24,
     padding: theme.spacing.lg,
+    gap: theme.spacing.md,
     ...theme.shadows.md,
   },
-  errorBanner: {
-    backgroundColor: theme.colors.errorDark,
-    borderColor: theme.colors.error,
+  modeToggleContainer: {
+    ...theme.layoutDirection.ltr,
+    flexDirection: 'row-reverse',
+    backgroundColor: theme.colors.primaryLight,
+    borderRadius: theme.borderRadius.md + 2,
+    padding: theme.spacing.xs,
     borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+  },
+  toggleTab: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: theme.borderRadius.md - 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeToggleTab: {
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.sm,
+  },
+  toggleTabText: {
+    fontFamily: fontRegular,
+    fontSize: theme.typography.sizes.sm,
+    color: theme.colors.textSecondary,
+  },
+  activeToggleTabText: {
+    color: theme.colors.primaryDark,
+    fontWeight: '600',
+  },
+  errorBanner: {
+    backgroundColor: theme.colors.errorLight,
+    borderColor: theme.colors.errorSoft,
+    borderWidth: 1.5,
     borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    marginBottom: theme.spacing.md,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm + 2,
   },
   errorText: {
-    color: theme.colors.errorLight,
-    fontFamily: theme.typography.fonts.regular,
+    color: theme.colors.errorDark,
+    fontFamily: fontRegular,
     fontSize: theme.typography.sizes.sm,
     textAlign: 'right',
+    writingDirection: 'rtl',
   },
   inputGroup: {
-    marginBottom: theme.spacing.md,
+    gap: theme.spacing.xs + 2,
   },
   inputLabel: {
-    fontFamily: theme.typography.fonts.regular,
+    fontFamily: fontRegular,
     fontSize: theme.typography.sizes.sm,
-    fontWeight: theme.typography.weights.medium,
     color: theme.colors.textPrimary,
-    marginBottom: theme.spacing.xs,
     textAlign: 'right',
+    writingDirection: 'rtl',
   },
   input: {
+    minHeight: 52,
     backgroundColor: theme.colors.inputBackground,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: theme.colors.inputBorder,
     borderRadius: theme.borderRadius.md,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm + 2,
-    fontFamily: theme.typography.fonts.regular,
+    fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
     color: theme.colors.inputText,
     writingDirection: 'rtl',
   },
+  inputFocused: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.primary,
+    borderWidth: 2,
+  },
   submitButton: {
-    backgroundColor: theme.colors.moroccanGold,
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.md,
+    minHeight: 52,
+    backgroundColor: theme.colors.primary,
+    borderRadius: theme.borderRadius.md + 2,
+    borderBottomWidth: 4,
+    borderBottomColor: theme.colors.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: theme.spacing.sm,
-    ...theme.shadows.goldGlow,
+    marginTop: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.lg,
   },
   submitButtonDisabled: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
   submitButtonText: {
-    fontFamily: theme.typography.fonts.regular,
+    fontFamily: fontRegular,
     fontSize: theme.typography.sizes.md,
-    fontWeight: theme.typography.weights.bold,
-    color: theme.colors.textOnGold,
+    fontWeight: '700',
+    color: theme.colors.textOnPrimary,
+  },
+  dividerRow: {
+    ...theme.layoutDirection.ltr,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    marginVertical: theme.spacing.xs,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: theme.colors.borderSubtle,
+  },
+  dividerLabel: {
+    fontFamily: fontRegular,
+    fontSize: theme.typography.sizes.xs,
+    color: theme.colors.textSecondary,
   },
   demoButton: {
-    marginTop: theme.spacing.md,
-    backgroundColor: '#F0F9FF',
+    minHeight: 48,
+    backgroundColor: theme.colors.backgroundSecondary,
     borderWidth: 1.5,
-    borderColor: '#38BDF8',
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.md,
+    borderBottomWidth: 3,
+    borderColor: theme.colors.primarySoft,
+    borderBottomColor: '#7DD3FC',
+    borderRadius: theme.borderRadius.md + 2,
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
   },
   demoButtonText: {
-    fontFamily: theme.typography.fonts.regular,
+    fontFamily: fontRegular,
     fontSize: theme.typography.sizes.sm,
-    fontWeight: theme.typography.weights.bold,
-    color: '#0284C7',
-  },
-  footerContainer: {
-    marginTop: theme.spacing.xl,
-    alignItems: 'center',
-  },
-  footerText: {
-    fontFamily: theme.typography.fonts.regular,
-    fontSize: theme.typography.sizes.xs,
-    color: theme.colors.textMuted,
-    textAlign: 'center',
+    fontWeight: '600',
+    color: theme.colors.primaryDark,
   },
 });

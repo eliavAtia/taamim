@@ -5,14 +5,19 @@ import { typography } from './typography';
 
 const font = typography.fonts.regular;
 
-const pillButton = (bg: string, shadow: ViewStyle = shadows.sm): ViewStyle => ({
+const pillButton = (
+  bg: string,
+  shadow: ViewStyle = shadows.sm,
+  bottomColor?: string,
+): ViewStyle => ({
   backgroundColor: bg,
-  borderRadius: borderRadius.pill,
-  paddingVertical: spacing.md,
+  borderRadius: borderRadius.md,
+  paddingVertical: spacing.md - 2,
   paddingHorizontal: spacing.xl,
   minHeight: 48,
   alignItems: 'center',
   justifyContent: 'center',
+  ...(bottomColor ? { borderBottomWidth: 4, borderBottomColor: bottomColor } : {}),
   ...shadow,
 });
 
@@ -117,55 +122,72 @@ export const cards = {
     ...shadows.md,
   } as ViewStyle,
   statsCard: {
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.surface,
     borderRadius: borderRadius.card,
     padding: spacing.md,
-    borderWidth: 2,
-    borderColor: colors.border,
+    borderWidth: 1.5,
+    borderColor: colors.borderSubtle,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadows.sm,
   } as ViewStyle,
 };
 
 export const buttons = {
-  primary: { container: pillButton(colors.primary, shadows.primaryGlow), text: buttonText(colors.textOnPrimary) },
-  success: { container: pillButton(colors.success, shadows.successGlow), text: buttonText(colors.textInverse) },
-  danger: { container: pillButton(colors.error), text: buttonText(colors.textInverse) },
+  primary: {
+    container: pillButton(colors.primary, shadows.sm, colors.primaryDark),
+    text: buttonText(colors.textOnPrimary),
+  },
+  success: {
+    container: pillButton(colors.success, shadows.successGlow, colors.successDark),
+    text: buttonText(colors.textInverse),
+  },
+  danger: {
+    container: pillButton(colors.error, shadows.sm, colors.errorDark),
+    text: buttonText(colors.textInverse),
+  },
   ghost: {
     container: {
-      ...pillButton('transparent', shadows.none),
+      ...pillButton(colors.surface, shadows.none, colors.borderDark),
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
-      borderWidth: 2,
+      borderWidth: 1.5,
       borderColor: colors.border,
     } as ViewStyle,
-    text: buttonText(colors.textSecondary, typography.sizes.sm),
+    text: buttonText(colors.textPrimary, typography.sizes.sm),
   },
   // Legacy aliases
-  primaryGold: { container: pillButton(colors.primary, shadows.primaryGlow), text: buttonText(colors.textOnPrimary) },
-  secondaryRoyal: { container: pillButton(colors.primaryBright), text: buttonText(colors.textOnPrimary) },
+  primaryGold: {
+    container: pillButton(colors.primary, shadows.sm, colors.primaryDark),
+    text: buttonText(colors.textOnPrimary),
+  },
+  secondaryRoyal: {
+    container: pillButton(colors.primaryBright, shadows.sm, colors.primaryDark),
+    text: buttonText(colors.textOnPrimary),
+  },
 };
 
 export const tabBar = {
   container: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: 2,
-    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
+    ...shadows.sm,
   } as ViewStyle,
   item: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: spacing.xs,
-    borderRadius: borderRadius.pill,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: borderRadius.md,
     marginHorizontal: spacing.xs,
   } as ViewStyle,
   itemActive: { backgroundColor: colors.primaryLight } as ViewStyle,
   icon: { fontSize: typography.sizes.lg } as TextStyle,
-  label: { fontFamily: font, fontSize: typography.sizes.xs, color: colors.textMuted, marginTop: 2 } as TextStyle,
-  labelActive: { color: colors.primary } as TextStyle,
+  label: { fontFamily: font, fontSize: typography.sizes.xs, color: colors.textSecondary, marginTop: 2 } as TextStyle,
+  labelActive: { color: colors.primaryDark } as TextStyle,
 };
 
 export const presets = {

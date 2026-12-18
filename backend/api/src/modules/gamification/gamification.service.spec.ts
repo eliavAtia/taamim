@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GamificationService } from './gamification.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -30,6 +30,10 @@ describe('GamificationService', () => {
         findUnique: jest.fn(),
       },
       userProgress: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
         upsert: jest.fn(),
         findMany: jest.fn(),
       },
@@ -265,7 +269,22 @@ describe('GamificationService', () => {
   });
 
   describe('completeLesson & getUserProgress', () => {
-    it('should award XP/streak and upsert UserProgress when lesson exists in DB', async () => {
+    it('should throw NotFoundException and award 0 XP when lesson does not exist in DB', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(null);
+      const redisClient = (service as any).redisClient;
+      const zincrbySpy = jest.spyOn(redisClient, 'zincrby');
+
+      await expect(service.completeLesson('user-1', 'non-existent-lesson-id', 20)).rejects.toThrow(
+        NotFoundException,
+      );
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.userProgress.create).not.toHaveBeenCalled();
+      expect(prisma.userProgress.updateMany).not.toHaveBeenCalled();
+      expect(zincrbySpy).not.toHaveBeenCalled();
+    });
+
+    it('should persist Free-Word lesson (seed-lesson-u1-l13) completion, award XP, and reflect on fresh read', async () => {
       const mockUser = {
         id: 'user-1',
         streakCount: 2,
@@ -274,52 +293,112 @@ describe('GamificationService', () => {
         leagueTier: 'BRONZE',
         totalXp: 120,
       };
+      const persistedRows: any[] = [];
+
+      prisma.lesson.findUnique.mockResolvedValue({ id: 'seed-lesson-u1-l13' });
       prisma.user.findUnique.mockResolvedValue(mockUser);
-      prisma.user.update.mockResolvedValue({ ...mockUser, totalXp: 140 });
-      prisma.lesson.findUnique.mockResolvedValue({ id: 'seed-lesson-u1-l1' });
-      prisma.userProgress.upsert.mockResolvedValue({
-        userId: 'user-1',
-        lessonId: 'seed-lesson-u1-l1',
-        status: 'COMPLETED',
-        stars: 3,
+      prisma.userProgress.findUnique.mockImplementation(({ where }) =>
+        Promise.resolve(
+          persistedRows.find(
+            (r) => r.userId === where.userId_lessonId.userId && r.lessonId === where.userId_lessonId.lessonId,
+          ) ?? null,
+        ),
+      );
+      prisma.userProgress.create.mockImplementation(({ data }) => {
+        const created = { id: 'prog-u1-l13', ...data };
+        persistedRows.push(created);
+        return Promise.resolve(created);
       });
+      prisma.userProgress.findMany.mockImplementation(() => Promise.resolve([...persistedRows]));
+      prisma.user.update.mockResolvedValue({ ...mockUser, totalXp: 140 });
 
-      const result = await service.completeLesson('user-1', 'seed-lesson-u1-l1', 20, 95);
+      const result = await service.completeLesson('user-1', 'seed-lesson-u1-l13', 20, 95);
 
-      expect(prisma.userProgress.upsert).toHaveBeenCalledWith(
+      expect(result.alreadyCompleted).toBe(false);
+      expect(result.xpEarned).toBe(20);
+      expect(result.user.totalXp).toBe(140);
+      expect(prisma.userProgress.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            userId_lessonId: { userId: 'user-1', lessonId: 'seed-lesson-u1-l1' },
-          },
-          create: expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'user-1',
+            lessonId: 'seed-lesson-u1-l13',
             status: 'COMPLETED',
             stars: 3,
             highScore: 95,
           }),
         }),
       );
-      expect(result.xpEarned).toBe(20);
-      expect(result.progress).toBeDefined();
+
+      // Fresh read simulating login from another device
+      const freshProgress = await service.getUserProgress('user-1');
+      expect(freshProgress).toEqual([
+        expect.objectContaining({
+          lessonId: 'seed-lesson-u1-l13',
+          status: 'COMPLETED',
+        }),
+      ]);
     });
 
-    it('should still award XP/streak cleanly when lesson ID is not seeded in DB', async () => {
+    it('should be idempotent on duplicate completion requests and never award XP twice', async () => {
       const mockUser = {
         id: 'user-1',
-        streakCount: 1,
-        longestStreak: 1,
+        streakCount: 3,
+        longestStreak: 3,
         lastActiveDate: new Date(),
         leagueTier: 'BRONZE',
-        totalXp: 50,
+        totalXp: 140,
       };
+      const existingProgress = {
+        id: 'prog-u1-l13',
+        userId: 'user-1',
+        lessonId: 'seed-lesson-u1-l13',
+        status: 'COMPLETED',
+        stars: 3,
+        highScore: 95,
+        completedAt: new Date(),
+      };
+      const redisClient = (service as any).redisClient;
+      const zincrbySpy = jest.spyOn(redisClient, 'zincrby');
+
+      prisma.lesson.findUnique.mockResolvedValue({ id: 'seed-lesson-u1-l13' });
       prisma.user.findUnique.mockResolvedValue(mockUser);
-      prisma.user.update.mockResolvedValue({ ...mockUser, totalXp: 70 });
-      prisma.lesson.findUnique.mockResolvedValue(null);
+      prisma.userProgress.findUnique.mockResolvedValue(existingProgress);
 
-      const result = await service.completeLesson('user-1', 'custom-lesson-u2-l1', 20);
+      const repeatResult = await service.completeLesson('user-1', 'seed-lesson-u1-l13', 20, 90);
 
-      expect(prisma.userProgress.upsert).not.toHaveBeenCalled();
-      expect(result.user.totalXp).toBe(70);
-      expect(result.progress).toBeNull();
+      expect(repeatResult.alreadyCompleted).toBe(true);
+      expect(repeatResult.xpEarned).toBe(0);
+      expect(repeatResult.user.totalXp).toBe(140);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.userProgress.create).not.toHaveBeenCalled();
+      expect(zincrbySpy).not.toHaveBeenCalled();
+    });
+
+    it('should handle concurrent P2002 unique violation idempotently with 0 XP', async () => {
+      const mockUser = {
+        id: 'user-1',
+        leagueTier: 'BRONZE',
+        totalXp: 140,
+      };
+      const existingProgress = {
+        id: 'prog-u1-l13',
+        userId: 'user-1',
+        lessonId: 'seed-lesson-u1-l13',
+        status: 'COMPLETED',
+      };
+      const redisClient = (service as any).redisClient;
+      const zincrbySpy = jest.spyOn(redisClient, 'zincrby');
+
+      prisma.$transaction.mockRejectedValueOnce({ code: 'P2002' });
+      prisma.user.findUnique.mockResolvedValue(mockUser);
+      prisma.userProgress.findUnique.mockResolvedValue(existingProgress);
+
+      const raceResult = await service.completeLesson('user-1', 'seed-lesson-u1-l13', 20, 95);
+
+      expect(raceResult.alreadyCompleted).toBe(true);
+      expect(raceResult.xpEarned).toBe(0);
+      expect(raceResult.progress).toEqual(existingProgress);
+      expect(zincrbySpy).not.toHaveBeenCalled();
     });
 
     it('should fetch user progress records ordered by updatedAt desc', async () => {

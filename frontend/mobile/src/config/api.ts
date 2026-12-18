@@ -24,9 +24,14 @@ const CURRENT_LAN_IP = expoHostIp || '10.100.102.14';
  * בדפדפן (Web): מתחבר ל-localhost:4000
  * במכשיר נייד (iOS/Android): מתחבר לכתובת ה-IP המקומית של המחשב ברשת.
  */
+const webDefaultApiUrl =
+  typeof window !== 'undefined' && window.location?.hostname
+    ? `http://${window.location.hostname}:4000`
+    : 'http://localhost:4000';
+
 export const API_BASE_URL =
   configuredApiUrl ||
-  (Platform.OS === 'web' ? 'http://localhost:4000' : `http://${CURRENT_LAN_IP}:4000`);
+  (Platform.OS === 'web' ? webDefaultApiUrl : `http://${CURRENT_LAN_IP}:4000`);
 
 /**
  * מיפוי כל נתיבי ה-Endpoints הזמינים בשרת:
