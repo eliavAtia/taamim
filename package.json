@@ -12,6 +12,8 @@
     "dev:api": "npm --workspace=@taamim/api run start:dev",
     "dev:mobile": "npm --workspace=@taamim/mobile run start",
     "dev:audio": "cd backend/audio-engine && .venv\\Scripts\\python.exe -m uvicorn main:app --reload --reload-exclude .venv --port 8000",
+    "dev:adaptive-lab": "node frontend/adaptive-lab/server.mjs",
+    "check:adaptive-lab": "tsc -p frontend/adaptive-lab/tsconfig.json --noEmit",
     "build:types": "npm --workspace=@taamim/shared-types run build",
     "build:packages": "npm --workspace=@taamim/shared-types run build",
     "build:api": "npm --workspace=@taamim/api run build",

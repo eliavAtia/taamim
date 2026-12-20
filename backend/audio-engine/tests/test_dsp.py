@@ -11,7 +11,9 @@ from dsp.dtw_matcher import (
     DEFAULT_SCORING_CONFIG,
     DTWResult,
     _select_primary_issue,
+    compute_effective_min_voiced_frames,
     fastdtw as real_fastdtw,
+    is_short_trope,
     match_pitch_against_variants,
     match_pitch_contours,
     pitch_accuracy_from_distance,
@@ -763,6 +765,68 @@ class DspPipelineTests(unittest.TestCase):
             DTWResult(**payload_fw)
         finally:
             app.state.reference_registry = prev_registry
+
+    def test_reference_aware_min_voiced_frames_for_atnah_short_and_normal_refs(self):
+        self.assertTrue(is_short_trope("atnah"))
+        self.assertTrue(is_short_trope("אתנח"))
+        self.assertEqual(compute_effective_min_voiced_frames(15, 8), 6)
+        self.assertEqual(compute_effective_min_voiced_frames(15, 11), 6)
+        self.assertEqual(compute_effective_min_voiced_frames(15, 30), 15)
+        self.assertEqual(compute_effective_min_voiced_frames(15, 60), 15)
+
+        # 8-frame Atnach-like reference: self-score 100, accepts 6 frames, rejects 5 frames
+        atnah_shape = np.array([-1.5, -0.5, 0.5, 1.5, 1.0, 0.2, -0.5, -1.2])
+        atnah_ref = make_points(atnah_shape, tonic_hz=150.0)
+        atnah_self = match_pitch_contours(atnah_ref, atnah_ref, 150.0, 150.0, trope_id="atnah")
+        self.assertEqual(atnah_self["accuracyScore"], 100.0)
+        self.assertTrue(atnah_self["isPassed"])
+        self.assertIsNone(atnah_self["primaryIssue"])
+
+        six_frame_user = make_points(np.interp(np.linspace(0, 1, 6), np.linspace(0, 1, 8), atnah_shape), tonic_hz=155.0)
+        six_res = match_pitch_contours(six_frame_user, atnah_ref, 155.0, 150.0, trope_id="אתנח")
+        self.assertNotEqual(six_res["primaryIssue"], "too_short")
+        self.assertGreater(six_res["accuracyScore"], 0.0)
+
+        five_frame_user = make_points(np.interp(np.linspace(0, 1, 5), np.linspace(0, 1, 8), atnah_shape), tonic_hz=155.0)
+        five_res = match_pitch_contours(five_frame_user, atnah_ref, 155.0, 150.0, trope_id="אתנח")
+        self.assertEqual(five_res["primaryIssue"], "too_short")
+        self.assertEqual(five_res["accuracyScore"], 0.0)
+
+        # 11-frame short reference (maarich-8/9/10 length) passes self-evaluation
+        short_11 = np.interp(np.linspace(0, 1, 11), np.linspace(0, 1, 8), atnah_shape)
+        ref_11 = make_points(short_11, tonic_hz=172.0)
+        self_11 = match_pitch_contours(ref_11, ref_11, 172.0, 172.0, trope_id="maarich")
+        self.assertEqual(self_11["accuracyScore"], 100.0)
+        self.assertTrue(self_11["isPassed"])
+
+        # Normal/long reference (>= 30 frames) strictly keeps the 15-frame floor
+        long_shape = np.interp(np.linspace(0, 1, 36), [0.0, 0.25, 0.6, 1.0], [-1.5, 2.0, 3.5, -1.5])
+        long_ref = make_points(long_shape, tonic_hz=150.0)
+        user_14 = make_points(np.interp(np.linspace(0, 1, 14), np.linspace(0, 1, 36), long_shape), tonic_hz=150.0)
+        user_15 = make_points(np.interp(np.linspace(0, 1, 15), np.linspace(0, 1, 36), long_shape), tonic_hz=150.0)
+
+        res_14 = match_pitch_contours(user_14, long_ref, 150.0, 150.0)
+        self.assertEqual(res_14["primaryIssue"], "too_short")
+        self.assertEqual(res_14["accuracyScore"], 0.0)
+
+        res_15 = match_pitch_contours(user_15, long_ref, 150.0, 150.0)
+        self.assertNotEqual(res_15["primaryIssue"], "too_short")
+        self.assertGreater(res_15["accuracyScore"], 0.0)
+
+        # free_word respects the same reference-aware cap for short refs and keeps 15 for >= 30 frames
+        fw_atnah_6 = match_pitch_contours(six_frame_user, atnah_ref, 155.0, 150.0, challenge_mode="free_word", trope_id="atnah")
+        self.assertNotEqual(fw_atnah_6["primaryIssue"], "too_short")
+        self.assertGreater(fw_atnah_6["accuracyScore"], 0.0)
+
+        fw_atnah_5 = match_pitch_contours(five_frame_user, atnah_ref, 155.0, 150.0, challenge_mode="free_word", trope_id="atnah")
+        self.assertEqual(fw_atnah_5["primaryIssue"], "too_short")
+
+        fw_long_14 = match_pitch_contours(user_14, long_ref, 150.0, 150.0, challenge_mode="free_word", trope_id="tarha")
+        self.assertEqual(fw_long_14["primaryIssue"], "too_short")
+
+        fw_long_15 = match_pitch_contours(user_15, long_ref, 150.0, 150.0, challenge_mode="free_word", trope_id="tarha")
+        self.assertNotEqual(fw_long_15["primaryIssue"], "too_short")
+        self.assertGreater(fw_long_15["accuracyScore"], 0.0)
 
 
 if __name__ == "__main__":

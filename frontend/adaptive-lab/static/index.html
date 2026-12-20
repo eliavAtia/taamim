@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>מעבדת הלמידה האדפטיבית · טעמים (3 ערוצים)</title>
+    <link rel="stylesheet" href="/static/lab.css" />
+  </head>
+  <body>
+    <div class="lab-shell">
+      <!-- Panel 1: Top Bar — Presets & Time Travel -->
+      <header class="topbar card">
+        <div class="topbar-header">
+          <div class="brand-group">
+            <span class="brand-pill">3 ערוצים (עין · אוזן · פה) · FSRS + BKT + Confusion Matrix</span>
+            <h1>מעבדת הלמידה האדפטיבית · טעמים</h1>
+            <p class="subtitle">
+              מריצה ישירות את <code dir="ltr">frontend/mobile/src/utils/adaptiveEngine.ts</code> בדפדפן
+            </p>
+          </div>
+          <div class="sim-clock">
+            <div class="clock-row">
+              <button type="button" class="btn btn-soft btn-sm" id="btn-toggle-glossary">
+                מילון נוסחאות (?)
+              </button>
+              <span class="pill pill-slate" id="session-cooldown-badge">התקררות בסשן: 0</span>
+              <div class="clock-badge" id="sim-day-badge">יום מדומה: +0</div>
+            </div>
+            <div class="clock-date" id="sim-date-label"></div>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="control-group">
+            <span class="group-label">פרופילים מוכנים (Presets):</span>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sky" data-preset="new_user">
+                משתמש חדש (מאריך, טרחא)
+              </button>
+              <button type="button" class="btn btn-sky" data-preset="advanced_5">
+                מתקדם (5 טעמים)
+              </button>
+              <button type="button" class="btn btn-rose" data-preset="confused_learner">
+                תלמיד מתקשה עם בלבול (שני גרישין ↔ תלישא)
+              </button>
+              <button type="button" class="btn btn-slate" data-preset="reset">
+                איפוס
+              </button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="group-label">מסע בזמן (Time Travel):</span>
+            <div class="btn-row">
+              <button type="button" class="btn btn-soft" data-days="1">+1 יום</button>
+              <button type="button" class="btn btn-soft" data-days="3">+3 ימים</button>
+              <button type="button" class="btn btn-soft" data-days="7">+7 ימים</button>
+              <button type="button" class="btn btn-soft" data-days="30">+30 ימים</button>
+              <button type="button" class="btn btn-sky" id="btn-new-session">
+                סשן חדש (איפוס התקררות)
+              </button>
+              <button type="button" class="btn btn-emerald" id="btn-run-sim-50">
+                הפעל סימולציית 50 תרגילים
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Panel 2: Live State Table (3 Channels) -->
+      <section class="card panel-state-table">
+        <div class="panel-header">
+          <div>
+            <h2>מצב מיומנות חי · 3 ערוצים (עין · אוזן · פה)</h2>
+            <p class="panel-desc">לחץ על שורה לבחירת הטעם בגרף השכחה, בסימולטור ובדוגם המסיחים.</p>
+          </div>
+          <div class="inline-actions">
+            <span class="count-pill" id="active-trope-count">0 טעמים</span>
+            <label class="sr-only" for="add-trope-select">הוסף טעם למסלול</label>
+            <select id="add-trope-select" class="select-input">
+              <option value="">הוסף טעם מהמאגר...</option>
+            </select>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-add-trope">הוסף טעם</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="state-table">
+            <thead>
+              <tr>
+                <th>טעם</th>
+                <th>
+                  עין · <span class="math-ltr" dir="ltr">P(L_vis)</span>
+                  <button type="button" class="help-dot" data-help-key="p_vis" aria-label="הסבר על P(L_vis)">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">S_vis</span>
+                  <button type="button" class="help-dot" data-help-key="s_vis" aria-label="הסבר על S_vis">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">R_vis</span> %
+                  <button type="button" class="help-dot" data-help-key="r_vis" aria-label="הסבר על R_vis">?</button>
+                </th>
+                <th>
+                  אוזן · <span class="math-ltr" dir="ltr">P(L_aud)</span>
+                  <button type="button" class="help-dot" data-help-key="p_aud" aria-label="הסבר על P(L_aud)">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">S_aud</span>
+                  <button type="button" class="help-dot" data-help-key="s_aud" aria-label="הסבר על S_aud">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">R_aud</span> %
+                  <button type="button" class="help-dot" data-help-key="r_aud" aria-label="הסבר על R_aud">?</button>
+                </th>
+                <th>
+                  פה · <span class="math-ltr" dir="ltr">P(L_exp)</span>
+                  <button type="button" class="help-dot" data-help-key="p_exp" aria-label="הסבר על P(L_exp)">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">S_exp</span>
+                  <button type="button" class="help-dot" data-help-key="s_exp" aria-label="הסבר על S_exp">?</button>
+                </th>
+                <th>
+                  <span class="math-ltr" dir="ltr">R_exp</span> %
+                  <button type="button" class="help-dot" data-help-key="r_exp" aria-label="הסבר על R_exp">?</button>
+                </th>
+                <th>
+                  אנטי-תסכול
+                  <button type="button" class="help-dot" data-help-key="retries" aria-label="הסבר על consecutiveRetries">?</button>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="state-table-body"></tbody>
+          </table>
+        </div>
+        <p class="table-footnote">
+          💡 שימו לב: מיד לאחר כל ניסיון תרגול (גם שגיאה), <span class="math-ltr" dir="ltr">t = 0</span> ולכן <span class="math-ltr" dir="ltr">R = 100%</span>; הקנס מתבטא בצניחת <span class="math-ltr" dir="ltr">S</span> ו-<span class="math-ltr" dir="ltr">P(L)</span>. ערוץ שטרם תורגל מוצג כ-<strong class="math-ltr" dir="ltr">—</strong> (ללא ערך <span class="math-ltr" dir="ltr">S = 0</span> מטעה). תרגילי <strong>פה</strong> נפתחים רק כאשר <strong class="math-ltr" dir="ltr">P(L_aud) &ge; 70%</strong>.
+        </p>
+      </section>
+
+      <!-- Grid Row 1: Outcome Simulator + FSRS Forgetting Curve -->
+      <div class="grid-2">
+        <!-- Panel 3: Interactive Outcome Simulator -->
+        <section class="card panel-simulator">
+          <div class="panel-header">
+            <div>
+              <h2>סימולטור תרגול אינטראקטיבי (3 ערוצים, ללא מיקרופון)</h2>
+              <p class="panel-desc">הרץ תוצאות עין/אוזן/פה בנפרד ובדוק שאין זליגת עונש בין הערוצים.</p>
+            </div>
+          </div>
+
+          <div class="sim-selectors">
+            <div class="field-box">
+              <label for="sim-trope-select">טעם נבחר:</label>
+              <select id="sim-trope-select" class="select-input"></select>
+            </div>
+            <div class="field-box">
+              <label for="sim-distractor-select">מסיח שנבחר בטעות (אופציונלי):</label>
+              <select id="sim-distractor-select" class="select-input"></select>
+            </div>
+          </div>
+
+          <div class="sim-channels">
+            <div class="channel-box channel-visual">
+              <h3>ערוץ עין (Visual)</h3>
+              <div class="btn-grid-2">
+                <button type="button" class="btn btn-violet" data-outcome="vis_easy">
+                  זיהוי חזותי מהיר (Easy)
+                </button>
+                <button type="button" class="btn btn-violet-soft" data-outcome="vis_good">
+                  זיהוי חזותי איטי (Good)
+                </button>
+                <button type="button" class="btn btn-rose" data-outcome="vis_again">
+                  טעות זיהוי חזותי / מילה (Again)
+                </button>
+              </div>
+            </div>
+
+            <div class="channel-box channel-receptive">
+              <h3>ערוץ אוזן (Auditory)</h3>
+              <div class="btn-grid-2">
+                <button type="button" class="btn btn-emerald" data-outcome="aud_easy">
+                  זיהוי מהיר (Easy)
+                </button>
+                <button type="button" class="btn btn-sky" data-outcome="aud_good">
+                  זיהוי איטי (Good)
+                </button>
+                <button type="button" class="btn btn-rose" data-outcome="aud_again">
+                  טעות זיהוי (Again)
+                </button>
+                <button type="button" class="btn btn-rose-outline" data-outcome="aud_contrast_wrong">
+                  בלבול ניגודיות (Contrast Wrong)
+                </button>
+              </div>
+            </div>
+
+            <div class="channel-box channel-expressive">
+              <h3>ערוץ פה (Expressive)</h3>
+              <div class="btn-grid-2">
+                <button type="button" class="btn btn-emerald" data-outcome="exp_easy">
+                  מצוין 80+ (Easy)
+                </button>
+                <button type="button" class="btn btn-sky" data-outcome="exp_good">
+                  טוב 65–79 (Good)
+                </button>
+                <button type="button" class="btn btn-rose" data-outcome="exp_again">
+                  נסה שוב &lt;65 (Again)
+                </button>
+                <button type="button" class="btn btn-slate" data-outcome="exp_technical">
+                  תקלה טכנית / too_short (ללא קנס)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="delta-log-section">
+            <div class="subpanel-header">
+              <h3>יומן שינויים חי (10 פעולות אחרונות)</h3>
+              <span class="muted-note" id="retry-action-summary">סטטוס פעולה: תקין</span>
+            </div>
+            <div id="delta-log-list" class="delta-log-list">
+              <div class="empty-state">בחר פעולה בסימולטור כדי לראות שינויים בזמן אמת.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Panel 4: FSRS Forgetting Curve Chart -->
+        <section class="card panel-chart">
+          <div class="panel-header">
+            <div>
+              <h2>עקומת שכחה FSRS · <span id="chart-trope-title">—</span></h2>
+              <p class="panel-desc">
+                <span class="math-ltr" dir="ltr">R(t, S) = (1 + (19/81)·(t/S))<sup>-0.5</sup></span> לאורך 0 עד 30 ימים
+              </p>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="dot dot-violet"></i>עין (Visual)</span>
+              <span class="legend-item"><i class="dot dot-sky"></i>אוזן (Auditory)</span>
+              <span class="legend-item"><i class="dot dot-emerald"></i>פה (Expressive)</span>
+              <span class="legend-item"><i class="dot dot-rose"></i>סף <span class="math-ltr" dir="ltr">R = 90%</span></span>
+            </div>
+          </div>
+
+          <div class="chart-frame" dir="ltr">
+            <svg
+              id="forgetting-curve-svg"
+              viewBox="0 0 640 280"
+              role="img"
+              aria-label="FSRS Forgetting Curve"
+            ></svg>
+          </div>
+
+          <div class="chart-stats-bar" id="chart-stats-bar"></div>
+        </section>
+      </div>
+
+      <!-- Grid Row 2: Confusion Matrix Heatmap + Session Generator Preview -->
+      <div class="grid-2">
+        <!-- Panel 5: Confusion Matrix Heatmap & Distractor Sampler -->
+        <section class="card panel-confusion">
+          <div class="panel-header">
+            <div>
+              <h2>מטריצות בלבול נפרדות ודוגם מסיחים</h2>
+              <p class="panel-desc">
+                שורה = טעם יעד · עמודה = מה שנבחר בטעות (הפרדה מלאה בין אוזן לעין)
+              </p>
+            </div>
+            <div class="inline-actions">
+              <div class="matrix-tabs" role="tablist" aria-label="בחירת מטריצת בלבול">
+                <button type="button" class="matrix-tab is-active" data-matrix-channel="auditory">אוזן</button>
+                <button type="button" class="matrix-tab" data-matrix-channel="visual">עין</button>
+              </div>
+              <button type="button" class="btn btn-sky btn-sm" id="btn-sample-distractors">
+                בדוק בחירת מסיח (×100)
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="confusion-table" id="confusion-matrix-table"></table>
+          </div>
+
+          <div class="sampler-box" id="distractor-sampler-output">
+            <div class="empty-state">לחץ על "בדוק בחירת מסיח (×100)" להרצת 100 דגימות עבור הטעם והמטריצה הנבחרים.</div>
+          </div>
+        </section>
+
+        <!-- Panel 6: Session Generator Preview -->
+        <section class="card panel-session">
+          <div class="panel-header">
+            <div>
+              <h2>תצוגה מקדימה של מחולל הסשנים (<span dir="ltr">generateAdaptiveSession</span>)</h2>
+              <p class="panel-desc">4 מצבי שיעור, שער אוזן לפה (<span class="math-ltr" dir="ltr">P(L_aud) &ge; 70%</span>) וצירופי טעמים.</p>
+            </div>
+            <span class="perf-badge" id="session-perf-badge" dir="ltr">0.00 ms</span>
+          </div>
+
+          <div class="session-toolbar">
+            <div class="inline-actions">
+              <label for="session-mode-select" class="field-inline-label">מצב שיעור:</label>
+              <select id="session-mode-select" class="select-input select-sm">
+                <option value="mixed">מעורב (mixed)</option>
+                <option value="introduce_new">הכרת טעם חדש (introduce_new)</option>
+                <option value="unit_focus">מיקוד יחידה (unit_focus)</option>
+                <option value="review_past">חזרה על עבר (review_past)</option>
+              </select>
+            </div>
+
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-free-word" />
+              <span>אפשר מילה חופשית (<span dir="ltr">free_word</span>)</span>
+            </label>
+
+            <div class="inline-actions">
+              <label for="session-length-select" class="field-inline-label">אורך:</label>
+              <select id="session-length-select" class="select-input select-sm">
+                <option value="6">6 תרגילים</option>
+                <option value="7" selected>7 תרגילים</option>
+                <option value="8">8 תרגילים</option>
+              </select>
+              <button type="button" class="btn btn-sky" id="btn-generate-session">
+                ייצר סשן (6–8 תרגילים)
+              </button>
+            </div>
+          </div>
+
+          <div class="pool-controls" id="session-pool-controls">
+            <div class="pool-row">
+              <label for="new-trope-select" class="pool-label">טעם חדש (<span dir="ltr">targetNewTropeId</span>):</label>
+              <select id="new-trope-select" class="select-input select-sm"></select>
+            </div>
+            <div class="pool-row">
+              <span class="pool-label">יחידה נוכחית (<span dir="ltr">unitItemIds</span>):</span>
+              <div class="pool-chips" id="unit-pool-chips"></div>
+            </div>
+            <div class="pool-row">
+              <span class="pool-label">טעמי עבר (<span dir="ltr">pastItemIds</span>):</span>
+              <div class="pool-chips" id="past-pool-chips"></div>
+            </div>
+          </div>
+
+          <div id="session-strip" class="session-strip"></div>
+        </section>
+      </div>
+
+      <!-- Panel 7: Collapsible Glossary & Formula Reference -->
+      <details class="card panel-glossary" id="glossary-panel">
+        <summary class="glossary-summary">
+          <div>
+            <h2>מילון משתנים, 3 ערוצים ונוסחאות חישוב</h2>
+            <p class="panel-desc">
+              מיפוי מלא של כל 12 המשחקונים בקוד, 3 ערוצי השליטה (<code dir="ltr">visual / auditory / expressive</code>) ונוסחאות FSRS/BKT מתוך <code dir="ltr">adaptiveEngine.ts</code>
+            </p>
+          </div>
+          <span class="glossary-chevron" aria-hidden="true">הרחב / כווץ ▾</span>
+        </summary>
+
+        <div class="glossary-body">
+          <div class="glossary-callout">
+            <strong>מודל 3 הערוצים והשער לפה:</strong>
+            כל טעם נמדד ב-3 צירים עצמאיים לחלוטין: <strong>עין (<span class="math-ltr" dir="ltr">visual</span>)</strong>, <strong>אוזן (<span class="math-ltr" dir="ltr">auditory</span>)</strong> ו<strong>פה (<span class="math-ltr" dir="ltr">expressive</span>)</strong>, כולל מטריצות בלבול נפרדות (<span class="math-ltr" dir="ltr">visualConfusionMatrix</span> ו-<span class="math-ltr" dir="ltr">auditoryConfusionMatrix</span>). שליטה חזותית גבוהה <strong>אינה</strong> פותחת תרגילי קול! הפה נפתח רק כאשר <strong class="math-ltr" dir="ltr">P(L_aud) &ge; 0.70</strong>.
+          </div>
+
+          <div class="glossary-grid">
+            <article class="glossary-card">
+              <h3>1. <span dir="ltr">P(L_vis) / P(L_aud) / P(L_exp)</span> · BKT</h3>
+              <ul class="glossary-list">
+                <li><strong>עין (<span dir="ltr">visual</span>):</strong> <span dir="ltr">pInit = 0.20, pTransit = 0.14, pSlip = 0.10, pGuess = 1/k</span> (<span dir="ltr">k=3</span> ב-<span dir="ltr">word_spotter/find_all_in_verse</span>, <span dir="ltr">k=4</span> בשאר).</li>
+                <li><strong>אוזן (<span dir="ltr">auditory</span>):</strong> <span dir="ltr">pInit = 0.20, pTransit = 0.12, pSlip = 0.10, pGuess = 1/k</span> (<span dir="ltr">k=2</span> ב-<span dir="ltr">trope_contrast</span>, <span dir="ltr">k=3</span> ב-<span dir="ltr">listen_word</span>, <span dir="ltr">k=4</span> ב-<span dir="ltr">ear_recognition</span>).</li>
+                <li><strong>פה (<span dir="ltr">expressive</span>):</strong> <span dir="ltr">pInit = 0.10, pTransit = 0.12, pSlip = 0.10, pGuess = 0.05</span> (<span dir="ltr">guided_chant/read_word</span>) או <span dir="ltr">0.02</span> (<span dir="ltr">free_word</span>).</li>
+                <li><strong>קרדיט חלקי (<span dir="ltr">creditFactor</span>):</strong> <span dir="ltr">0.7</span> לציון <span dir="ltr">good</span> (65–79) בפה, ו-<span dir="ltr">0.5</span> ל-<span dir="ltr">intro_card</span>.</li>
+              </ul>
+              <div class="formula-block" dir="ltr">
+                <div>P_post(OK) = (L·(1 - S)) / (L·(1 - S) + (1 - L)·G)</div>
+                <div>P_post(Err) = (L·S) / (L·S + (1 - L)·(1 - G))</div>
+                <div>eff = L + credit · (P_post - L); P(L_next) = clamp(eff + (1 - eff)·T, 0.01, 0.995)</div>
+              </div>
+            </article>
+
+            <article class="glossary-card">
+              <h3>2. FSRS (<span dir="ltr">S, R, D</span>) ומטריצות הבלבול</h3>
+              <ul class="glossary-list">
+                <li><strong><span class="math-ltr" dir="ltr">R(t, S)</span>:</strong> מיד אחרי תרגול <span class="math-ltr" dir="ltr">t = 0</span> ולכן <span class="math-ltr" dir="ltr">R = 100%</span> גם בשגיאה; הקנס מתבטא בירידת <span class="math-ltr" dir="ltr">S</span> והאצת הדעיכה בקידום ימים.</li>
+                <li><strong><span dir="ltr">S</span> (יציבות בימים):</strong> <span dir="ltr">Again=0.4d, Hard=1.2d, Good=3.1d, Easy=7.5d</span> (ולאחר טעות <span dir="ltr">retention 0.22–0.45</span>).</li>
+                <li><strong><span dir="ltr">D</span> (קושי):</strong> טווח <span dir="ltr">1–10</span> עם mean reversion ל-<span dir="ltr">5.28</span> (<span dir="ltr">w₇=0.08</span>).</li>
+                <li><strong>מטריצות נפרדות:</strong> טעות חזותית מעדכנת רק את <span dir="ltr">visualConfusionMatrix</span> (<span dir="ltr">+1.0</span>); טעות שמיעתית מעדכנת רק את <span dir="ltr">auditoryConfusionMatrix</span> (<span dir="ltr">+1.0/+1.5</span>).</li>
+              </ul>
+              <div class="formula-block" dir="ltr">
+                <div>R(t, S) = (1 + (19/81) · (t / S))<sup>-0.5</sup></div>
+                <div>weight(cand) = observed(target, cand) + 1.5 · prior(target, cand) + 0.15</div>
+                <div>review_past priority = (1 - R) · 0.6 + (1 - P_L) · 0.4 + min(0.4, maxConf · 0.12)</div>
+              </div>
+            </article>
+          </div>
+
+          <div class="glossary-card glossary-full">
+            <h3>3. מיפוי כל 12 המשחקונים בקוד הפרויקט ל-3 הערוצים</h3>
+            <div class="table-wrap">
+              <table class="mapping-table">
+                <thead>
+                  <tr>
+                    <th>מזהה (<code dir="ltr">AdaptiveGameType</code>)</th>
+                    <th>ערוץ</th>
+                    <th>מקור באפליקציה</th>
+                    <th>תיאור</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><code dir="ltr">intro_card</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">lessonBuilder.ts</code> · <code>INTRO</code></td><td>חשיפה ראשונה: סימן + שם + האזנה</td></tr>
+                  <tr><td><code dir="ltr">symbol_tap</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">lessonBuilder.ts</code> · <code>CHOOSE_TROPE</code></td><td>"איזה טעם זה?" (סימן ← שם)</td></tr>
+                  <tr><td><code dir="ltr">match_tropes</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">lessonBuilder.ts</code> · <code>MATCH_TROPES</code></td><td>התאמת סימנים לשמות הטעמים</td></tr>
+                  <tr><td><code dir="ltr">word_spotter</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">PracticeScreen.tsx</code> · <code>verseQuestion</code></td><td>"באיזו מילה מופיע הטעם?"</td></tr>
+                  <tr><td><code dir="ltr">find_all_in_verse</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">maarichGames.ts</code> · <code>find-all</code></td><td>סמן את כל המילים עם מאריך</td></tr>
+                  <tr><td><code dir="ltr">complete_sequence</code></td><td><span class="pill badge-new">עין (visual)</span></td><td><code dir="ltr">lessonBuilder.ts</code> · <code>SequenceSlot.tsx</code></td><td>השלמת הטעם החסר ברצף</td></tr>
+                  <tr><td><code dir="ltr">ear_recognition</code></td><td><span class="pill pill-sky">אוזן (auditory)</span></td><td><code dir="ltr">lessonBuilder.ts</code> · <code>LISTEN_CHOOSE_SYMBOL</code></td><td>"איזה סימן מתאים לטעם ששמעת?"</td></tr>
+                  <tr><td><code dir="ltr">listen_word</code></td><td><span class="pill pill-sky">אוזן (auditory)</span></td><td><code dir="ltr">maarichGames.ts</code> · <code>listen-word</code></td><td>"איזו מילה שמעת?"</td></tr>
+                  <tr><td><code dir="ltr">trope_contrast</code></td><td><span class="pill pill-sky">אוזן (auditory)</span></td><td><code dir="ltr">TropeContrastGame.tsx</code></td><td>הבחנה בין שני קטעי שמע</td></tr>
+                  <tr><td><code dir="ltr">guided_chant</code></td><td><span class="pill pill-emerald">פה (expressive)</span></td><td><code dir="ltr">VoicePracticePanel.tsx</code></td><td>הקלטה והערכת DTW על טעם/היכרות</td></tr>
+                  <tr><td><code dir="ltr">read_word</code></td><td><span class="pill pill-emerald">פה (expressive)</span></td><td><code dir="ltr">maarichGames.ts</code> · <code>read-word</code></td><td>קריאת מילה בפסוק לפי הטעם</td></tr>
+                  <tr><td><code dir="ltr">free_word</code></td><td><span class="pill pill-emerald">פה (expressive)</span></td><td><code dir="ltr">FreeWordChallengeGame.tsx</code></td><td>המילה החופשית / קרא את שמך בטעם</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="glossary-card glossary-full">
+            <h3>4. מצבי שיעור (<span dir="ltr">sessionMode</span>), צירופים (<span dir="ltr">combo:*</span>) ואנטי-תסכול</h3>
+            <ul class="glossary-list">
+              <li><strong>הכרת טעם חדש (<code dir="ltr">introduce_new</code>):</strong> <code dir="ltr">intro_card</code> ← <code dir="ltr">symbol_tap</code> (2 אופציות, מסיח רחוק) ← <code dir="ltr">word_spotter</code> ← <code dir="ltr">ear_recognition</code> ← <code dir="ltr">trope_contrast</code> ← סיום עדין (<code dir="ltr">guided_chant</code> רק אם <span class="math-ltr" dir="ltr">P(L_aud) &ge; 70%</span>, אחרת זיהוי שמיעתי).</li>
+              <li><strong>מיקוד יחידה (<code dir="ltr">unit_focus</code>):</strong> ~70–80% יחידה נוכחית + ~20–30% רענון עבר קל.</li>
+              <li><strong>חזרה על עבר (<code dir="ltr">review_past</code>):</strong> 100% פריטי עבר ממוינים לפי <code dir="ltr">priority</code>.</li>
+              <li><strong>צירופים (<code dir="ltr">combo:*</code>):</strong> כשירים רק כשכל הרכיבים עם <span class="math-ltr" dir="ltr">P(L_vis) &ge; 0.65</span> וגם <span class="math-ltr" dir="ltr">P(L_aud) &ge; 0.65</span>. בכישלון שני (<code dir="ltr">offer_scaffold</code>) מפורק הצירוף לטעם החלש ביותר (<code dir="ltr">scaffoldTropeId</code>).</li>
+              <li><strong>אנטי-תסכול (לפי ערוץ ומוגבל לסשן):</strong> <span class="pill pill-emerald">0–1 רגיל</span> · <span class="pill pill-amber">2 פיגום</span> · <span class="pill pill-rose">3+ דילוג בערוץ בלבד</span> (<code dir="ltr">cooldownChannelsByTrope</code>). השהיה בערוץ <strong>פה</strong> אינה חוסמת התאוששות ב<strong>עין/אוזן</strong>, ו"סשן חדש" מאפס התקררות ללא פגיעה ב-<span class="math-ltr" dir="ltr">P(L), S, R</span>. תקלות <code dir="ltr">too_short</code> אינן מענישות אף ערוץ.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div id="lab-tooltip" class="lab-tooltip" role="tooltip" hidden></div>
+
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

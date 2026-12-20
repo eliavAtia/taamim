@@ -14,9 +14,11 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AntiFrustrationAction } from '@taamim/shared-types';
 import { theme } from '../theme';
 import { useLessonTypography } from '../theme/useLessonTypography';
 import { useAuth } from '../context/AuthContext';
+import { useAdaptiveLearning } from '../hooks/useAdaptiveLearning';
 import { TRANSITION_MS } from '../constants/motion';
 import { PathIcon } from '../components/PathIcon';
 import { AnimatedCounter } from '../components/ui/AnimatedCounter';
@@ -25,7 +27,7 @@ import { TactileButton } from '../components/ui/TactileButton';
 import { ExerciseLayout, ExerciseStatus } from '../components/exercise/ExerciseLayout';
 import { TropeCard } from '../components/exercise/TropeCard';
 import { AudioPlayerButton } from '../components/exercise/AudioPlayerButton';
-import { VoicePracticePanel } from '../components/exercise/VoicePracticePanel';
+import { resolveFeedbackTier, VoicePracticePanel } from '../components/exercise/VoicePracticePanel';
 import { TropeContrastGame } from '../components/exercise/TropeContrastGame';
 import { SequenceSlot } from '../components/exercise/SequenceSlot';
 import { HebrewVerseText } from '../components/HebrewVerseText';
@@ -88,10 +90,12 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
   reviewTrope,
 }) => {
   const { user, deductHeart, syncUserStats } = useAuth();
+  const { adaptiveState, recordAttempt, getRetryGuidance } = useAdaptiveLearning();
   const { heading, body } = useLessonTypography();
   const reducedMotion = useReducedMotion();
   const [hearts, setHearts] = useState(user?.hearts ?? 5);
   const [referencePlaying, setReferencePlaying] = useState(false);
+  const [voiceRetryAction, setVoiceRetryAction] = useState<AntiFrustrationAction | null>(null);
 
   const sessionExercises = useMemo(
     () => buildSessionExercises(DEFAULT_EXERCISE_BANK, unitId, lessonId, part, reviewTrope),
@@ -123,7 +127,9 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
     (usesTropeContrast && taamim?.find((taam) => taam.nameHebrew === 'מאריך')?.taamSamples) || [],
     (usesTropeContrast && taamim?.find((taam) => taam.nameHebrew === 'טרחא')?.taamSamples) || [],
     practiceSlots,
-  ), [taamim, usesTropeContrast, practiceSlots]);
+    Math.random,
+    adaptiveState.confusionMatrix,
+  ), [adaptiveState.confusionMatrix, taamim, usesTropeContrast, practiceSlots]);
 
   const currentExercise = sessionExercises[currentIndex];
   const scheduledGame = maarichGames.get(currentIndex - introductoryCount);
@@ -219,6 +225,7 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
 
   useEffect(() => {
     setReferencePlaying(false);
+    setVoiceRetryAction(null);
   }, [currentIndex]);
 
   const isCompleted = currentIndex >= sessionExercises.length;
@@ -444,8 +451,26 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
                 onReferencePlayingChange={setReferencePlaying}
                 referencePoints={__DEV__ ? referencePoints : undefined}
                 durationMs={referenceDurationMs}
-                onAttemptStarted={() => setPassedIntroId(null)}
+                retryAction={voiceRetryAction}
+                onAttemptStarted={() => {
+                  setPassedIntroId(null);
+                  setVoiceRetryAction(null);
+                }}
                 onEvaluated={(result) => {
+                  const updated = recordAttempt({
+                    tropeId: currentExercise.answer,
+                    gameType: 'guided_chant',
+                    isCorrect: result.isPassed === true,
+                    feedbackTier: resolveFeedbackTier(result),
+                    primaryIssue: result.primaryIssue,
+                    responseTimeMs: result.responseTimeMs,
+                    accuracyScore: result.accuracyScore,
+                  });
+                  setVoiceRetryAction(
+                    result.isPassed
+                      ? null
+                      : getRetryGuidance(currentExercise.answer, result.primaryIssue, false, updated),
+                  );
                   setPassedIntroId(result.isPassed === true ? currentExercise.id : null);
                   if (user && result.xpEarned) syncUserStats({ totalXp: user.totalXp + result.xpEarned });
                 }}
@@ -456,8 +481,23 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
       )}
 
       {contrastGame && (
-        <TropeContrastGame key={currentExercise.id} round={contrastGame} selected={selectedOption}
-          status={status} onSelect={handleSelectOption} />
+        <TropeContrastGame
+          key={currentExercise.id}
+          round={contrastGame}
+          selected={selectedOption}
+          status={status}
+          onSelect={handleSelectOption}
+          onRoundOutcome={(outcome) => {
+            recordAttempt({
+              tropeId: outcome.targetTropeId,
+              chosenTropeId: outcome.chosenTropeId,
+              gameType: 'trope_contrast',
+              isCorrect: outcome.isCorrect,
+              responseTimeMs: outcome.responseTimeMs,
+              optionCount: 2,
+            });
+          }}
+        />
       )}
 
       {readingGame && (
@@ -470,8 +510,27 @@ export const PracticeScreen: React.FC<PracticeScreenProps> = ({
             userId={user?.id}
             referenceRecordingId={readingGame.referenceId}
             exampleAfterEvaluationUrl={readingGame.audioUrl}
-            onAttemptStarted={() => setReadingEvaluated(false)}
+            retryAction={voiceRetryAction}
+            onAttemptStarted={() => {
+              setReadingEvaluated(false);
+              setVoiceRetryAction(null);
+            }}
             onEvaluated={(result) => {
+              const targetTrope = currentExercise.answer;
+              const updated = recordAttempt({
+                tropeId: targetTrope,
+                gameType: 'guided_chant',
+                isCorrect: result.isPassed === true,
+                feedbackTier: resolveFeedbackTier(result),
+                primaryIssue: result.primaryIssue,
+                responseTimeMs: result.responseTimeMs,
+                accuracyScore: result.accuracyScore,
+              });
+              setVoiceRetryAction(
+                result.isPassed
+                  ? null
+                  : getRetryGuidance(targetTrope, result.primaryIssue, false, updated),
+              );
               setReadingEvaluated(true);
               if (user && result.xpEarned) syncUserStats({ totalXp: user.totalXp + result.xpEarned });
             }}

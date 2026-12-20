@@ -27,6 +27,8 @@ jest.mock('../components/exercise/ExerciseLayout', () => ({
 }));
 
 jest.mock('../components/exercise/VoicePracticePanel', () => ({
+  resolveFeedbackTier: (result: { isPassed?: boolean; accuracyScore?: number }) =>
+    result?.isPassed ? ((result.accuracyScore ?? 85) >= 80 ? 'excellent' : 'good') : 'retry',
   VoicePracticePanel: ({ onAttemptStarted, onEvaluated, referenceBeforePracticeUrl }: {
     onAttemptStarted: () => void;
     onEvaluated: (result: { isPassed: boolean }) => void;

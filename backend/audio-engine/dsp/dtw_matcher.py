@@ -1,6 +1,7 @@
 """Moroccan cantillation Dynamic Time Warping (DTW) alignment and pedagogical scoring."""
 
 from dataclasses import replace
+import math
 import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 import unicodedata
@@ -22,6 +23,7 @@ IssueName = Literal["too_short", "pitch", "direction", "range", "alignment"]
 ChallengeMode = Literal["guided", "free_word"]
 
 _SHORT_TROPE_TOKENS = frozenset({
+    "atnah",
     "zakef-katan",
     "zaqef-qaton",
     "zakef_katon",
@@ -30,6 +32,7 @@ _SHORT_TROPE_TOKENS = frozenset({
     "pasek",
     "paseq",
     "yetiv",
+    "אתנח",
     "זקף קטון",
     "זקף קטן",
     "זקף-קטון",
@@ -41,6 +44,16 @@ _SHORT_TROPE_TOKENS = frozenset({
     "פסיק",
     "יתיב",
 })
+
+
+def compute_effective_min_voiced_frames(
+    config_min_voiced_frames: int,
+    ref_voiced_count: int,
+) -> int:
+    """Cap minimum voiced frames for short references without lowering normal/long trope guards."""
+    if ref_voiced_count <= 0:
+        return config_min_voiced_frames
+    return min(config_min_voiced_frames, max(6, math.ceil(ref_voiced_count * 0.50)))
 
 
 def is_short_trope(trope_id: Optional[str]) -> bool:
@@ -399,8 +412,12 @@ def match_pitch_contours(
 
     user_voiced = [p["semitoneRel"] for p in user_points if p.get("isVoiced", True)]
     ref_voiced = [p["semitoneRel"] for p in reference_points if p.get("isVoiced", True)]
+    effective_min_voiced = compute_effective_min_voiced_frames(
+        effective_config.min_voiced_frames,
+        len(ref_voiced),
+    )
 
-    if len(user_voiced) < effective_config.min_voiced_frames or len(ref_voiced) == 0:
+    if len(user_voiced) < effective_min_voiced or len(ref_voiced) == 0:
         insufficient = _insufficient_voice_result(
             "לא זוהה קול ברור או מספק. נסה לשיר את הטעם במלואו קרוב יותר למיקרופון."
         )
@@ -600,6 +617,7 @@ __all__ = [
     "ScoringConfig",
     "DEFAULT_SCORING_CONFIG",
     "LEGACY_V1_CONFIG",
+    "compute_effective_min_voiced_frames",
     "is_short_trope",
     "pitch_accuracy_from_distance",
     "timing_accuracy_from_ratio",

@@ -31,6 +31,12 @@ interface Props {
   selected: string | null;
   status: ExerciseStatus;
   onSelect: (id: string) => void;
+  onRoundOutcome?: (outcome: {
+    targetTropeId: string;
+    chosenTropeId: string;
+    isCorrect: boolean;
+    responseTimeMs: number;
+  }) => void;
 }
 
 interface ContrastClipCardProps {
@@ -159,16 +165,36 @@ const ContrastClipCard: React.FC<ContrastClipCardProps> = React.memo(({
   );
 });
 
-export function TropeContrastGame({ round, selected, status, onSelect }: Props) {
+export function TropeContrastGame({ round, selected, status, onSelect, onRoundOutcome }: Props) {
   const { heading } = useLessonTypography();
   const playbackGroup = useRef<{ stopCurrent?: () => void }>({});
   const [playingClipId, setPlayingClipId] = useState<string | null>(null);
+  const roundStartRef = useRef<number>(Date.now());
+  const reportedRef = useRef<boolean>(false);
   const showAnswer = status === 'correct' || status === 'wrong';
 
   useEffect(() => {
     setPlayingClipId(null);
+    roundStartRef.current = Date.now();
+    reportedRef.current = false;
     prefetchAudioUrls(round.clips.map((clip) => clip.audioUrl));
   }, [round]);
+
+  useEffect(() => {
+    if (!showAnswer || reportedRef.current || !onRoundOutcome) {
+      if (!showAnswer) reportedRef.current = false;
+      return;
+    }
+    reportedRef.current = true;
+    const chosenClip = round.clips.find((clip) => clip.id === selected);
+    const otherClip = round.clips.find((clip) => clip.trope !== round.target);
+    onRoundOutcome({
+      targetTropeId: round.target,
+      chosenTropeId: chosenClip?.trope ?? otherClip?.trope ?? round.target,
+      isCorrect: status === 'correct',
+      responseTimeMs: Math.max(100, Date.now() - roundStartRef.current),
+    });
+  }, [onRoundOutcome, round, selected, showAnswer, status]);
 
   return (
     <View style={styles.game}>

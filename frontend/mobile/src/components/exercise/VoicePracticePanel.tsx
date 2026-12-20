@@ -36,6 +36,7 @@ import {
   useAudioRecorder,
 } from 'expo-audio';
 import {
+  AntiFrustrationAction,
   ChallengeMode,
   FeedbackTier,
   PrimaryScoringIssue,
@@ -91,6 +92,7 @@ export interface EvaluationResult {
   matchedVariantIndex?: number | null;
   rawDtwScore?: number | null;
   penalties?: ScoringPenalties | null;
+  responseTimeMs?: number;
 }
 
 const PRIMARY_ISSUE_FALLBACK_HINTS: Record<PrimaryScoringIssue, string> = {
@@ -152,6 +154,8 @@ export interface VoicePracticePanelProps {
   compact?: boolean;
   recordButtonVariant?: 'circle' | 'wide';
   startLabel?: string;
+  retryAction?: AntiFrustrationAction | null;
+  onSkipAfterRetries?: () => void;
 }
 
 // שלבי התהליך: המתנה, מקליט, מעלה לבדיקה, הצלחה, שגיאה
@@ -174,6 +178,8 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   compact = false,
   recordButtonVariant = 'circle',
   startLabel,
+  retryAction,
+  onSkipAfterRetries,
 }) => {
   const effectiveUserId = userId || 'seed-user-david-001';
   const { height: windowHeight } = useWindowDimensions();
@@ -201,6 +207,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   const timerRef = useRef<any>(null);
   const isMountedRef = useRef(true);
   const submittingRef = useRef(false);
+  const attemptStartedAtRef = useRef<number>(Date.now());
 
   // 60FPS UI-thread animation values for Pitch Contour
   const progressMs = useRef({ value: 0 }).current;
@@ -296,7 +303,10 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
         setPhase('error');
         return;
       }
-      const evaluated = data as EvaluationResult;
+      const evaluated: EvaluationResult = {
+        ...(data as EvaluationResult),
+        responseTimeMs: Math.max(200, Date.now() - attemptStartedAtRef.current),
+      };
       const tier = resolveFeedbackTier(evaluated);
       setResult(evaluated);
       setPhase('success');
@@ -309,7 +319,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
             withSpring(1, CARD_SPRING),
           );
         }
-      } else if (tier === 'good') {
+      } else if (tier === 'good' || evaluated.primaryIssue === 'too_short') {
         hapticSoft();
       } else {
         hapticWarning();
@@ -358,6 +368,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
   };
 
   const startRecording = async () => {
+    attemptStartedAtRef.current = Date.now();
     onAttemptStarted?.();
     setErrorMessage(null);
     setPermissionBlocked(false);
@@ -507,6 +518,7 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
     (pt: any) => pt.isVoiced !== false,
   );
   const resultTier = result ? resolveFeedbackTier(result) : null;
+  const isTooShort = result?.primaryIssue === 'too_short';
   const coachingHint = result && resultTier ? resolveCoachingHintHebrew(result, resultTier) : null;
   const distinctHint =
     coachingHint && coachingHint !== result?.feedbackHebrew?.trim() ? coachingHint : null;
@@ -705,11 +717,13 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
           entering={reducedMotion ? undefined : FadeInDown.duration(FEEDBACK_MS)}
           style={[
             styles.resultCard,
-            resultTier === 'excellent'
-              ? styles.excellentCard
-              : resultTier === 'good'
-                ? styles.goodCard
-                : styles.retryCard,
+            isTooShort
+              ? styles.neutralCard
+              : resultTier === 'excellent'
+                ? styles.excellentCard
+                : resultTier === 'good'
+                  ? styles.goodCard
+                  : styles.retryCard,
             resultContainerAnimatedStyle,
           ]}
         >
@@ -717,22 +731,34 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
             <Animated.View
               style={[
                 styles.tierIconBadge,
-                resultTier === 'excellent'
-                  ? styles.excellentIconBadge
-                  : resultTier === 'good'
-                    ? styles.goodIconBadge
-                    : styles.retryIconBadge,
+                isTooShort
+                  ? styles.neutralIconBadge
+                  : resultTier === 'excellent'
+                    ? styles.excellentIconBadge
+                    : resultTier === 'good'
+                      ? styles.goodIconBadge
+                      : styles.retryIconBadge,
                 tierIconAnimatedStyle,
               ]}
             >
               <PathIcon
-                name={resultTier === 'excellent' ? 'check' : resultTier === 'good' ? 'sparkles' : 'mic'}
+                name={
+                  isTooShort
+                    ? 'mic'
+                    : resultTier === 'excellent'
+                      ? 'check'
+                      : resultTier === 'good'
+                        ? 'sparkles'
+                        : 'mic'
+                }
                 color={
-                  resultTier === 'excellent'
-                    ? theme.colors.successDark
-                    : resultTier === 'good'
-                      ? theme.colors.primaryDark
-                      : theme.colors.errorDark
+                  isTooShort
+                    ? theme.colors.textSecondary
+                    : resultTier === 'excellent'
+                      ? theme.colors.successDark
+                      : resultTier === 'good'
+                        ? theme.colors.primaryDark
+                        : theme.colors.errorDark
                 }
                 size={20}
               />
@@ -742,34 +768,40 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
                 testID="voice-result-tier"
                 style={[
                   styles.resultTitle,
-                  resultTier === 'excellent'
-                    ? styles.excellentTitle
-                    : resultTier === 'good'
-                      ? styles.goodTitle
-                      : styles.retryTitle,
+                  isTooShort
+                    ? styles.neutralTitle
+                    : resultTier === 'excellent'
+                      ? styles.excellentTitle
+                      : resultTier === 'good'
+                        ? styles.goodTitle
+                        : styles.retryTitle,
                 ]}
               >
-                {resultTier === 'excellent'
-                  ? '👏 ביצוע מצוין!'
-                  : resultTier === 'good'
-                    ? '✓ עברת בהצלחה!'
-                    : '💪 כמעט! ננסה שוב'}
-              </Text>
-            </View>
-            <View style={styles.scorePill}>
-              <Text
-                style={[
-                  styles.scoreText,
-                  resultTier === 'excellent'
-                    ? styles.excellentScore
+                {isTooShort
+                  ? 'לא נקלט מספיק קול'
+                  : resultTier === 'excellent'
+                    ? '👏 ביצוע מצוין!'
                     : resultTier === 'good'
-                      ? styles.goodScore
-                      : styles.retryScore,
-                ]}
-              >
-                {Math.round(result.accuracyScore)}%
+                      ? '✓ עברת בהצלחה!'
+                      : '💪 כמעט! ננסה שוב'}
               </Text>
             </View>
+            {!isTooShort && (
+              <View style={styles.scorePill}>
+                <Text
+                  style={[
+                    styles.scoreText,
+                    resultTier === 'excellent'
+                      ? styles.excellentScore
+                      : resultTier === 'good'
+                        ? styles.goodScore
+                        : styles.retryScore,
+                  ]}
+                >
+                  {Math.round(result.accuracyScore)}%
+                </Text>
+              </View>
+            )}
           </View>
           <Text style={styles.feedbackText}>{result.feedbackHebrew}</Text>
           {distinctHint && (
@@ -778,16 +810,43 @@ export const VoicePracticePanel: React.FC<VoicePracticePanelProps> = ({
               entering={reducedMotion ? undefined : FadeIn.delay(80).duration(MICRO_MS)}
               style={[
                 styles.hintBox,
-                resultTier === 'good' ? styles.goodHintBox : styles.retryHintBox,
+                isTooShort
+                  ? styles.neutralHintBox
+                  : resultTier === 'good'
+                    ? styles.goodHintBox
+                    : styles.retryHintBox,
               ]}
             >
               <Text style={styles.hintText}>{distinctHint}</Text>
             </Animated.View>
           )}
-          <Text style={styles.detailsText}>
-            דיוק צליל {Math.round(result.pitchAccuracy)}% · דיוק קצב {Math.round(result.timingAccuracy)}%
-            {result.xpEarned ? ` · +${result.xpEarned} נקודות XP` : ''}
-          </Text>
+          {resultTier === 'retry' && retryAction?.action === 'offer_scaffold' && (
+            <View testID="voice-scaffold-cue" style={[styles.hintBox, styles.goodHintBox]}>
+              <Text style={styles.hintText}>{retryAction.messageHebrew}</Text>
+            </View>
+          )}
+          {resultTier === 'retry' && retryAction?.action === 'allow_skip_and_requeue' && (
+            <View style={[styles.hintBox, styles.retryHintBox, styles.skipBox]}>
+              <Text style={styles.hintText}>{retryAction.messageHebrew}</Text>
+              {onSkipAfterRetries && (
+                <TouchableOpacity
+                  testID="voice-skip-requeue-button"
+                  onPress={onSkipAfterRetries}
+                  style={styles.skipButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="המשך וחזור לטעם זה בהמשך"
+                >
+                  <Text style={styles.skipButtonText}>המשך וחזור לטעם זה בהמשך</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+          {!isTooShort && (
+            <Text style={styles.detailsText}>
+              דיוק צליל {Math.round(result.pitchAccuracy)}% · דיוק קצב {Math.round(result.timingAccuracy)}%
+              {result.xpEarned ? ` · +${result.xpEarned} נקודות XP` : ''}
+            </Text>
+          )}
         </Animated.View>
       )}
       {result && exampleAfterEvaluationUrl && (
@@ -945,6 +1004,11 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.error,
     borderBottomColor: theme.colors.errorDark,
   },
+  neutralCard: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+    borderBottomColor: '#94A3B8',
+  },
   resultHeaderRow: {
     ...theme.layoutDirection.ltr,
     flexDirection: 'row-reverse',
@@ -962,6 +1026,7 @@ const styles = StyleSheet.create({
   excellentIconBadge: { borderWidth: 1, borderColor: '#A7F3D0' },
   goodIconBadge: { borderWidth: 1, borderColor: theme.colors.primarySoft },
   retryIconBadge: { borderWidth: 1, borderColor: theme.colors.errorSoft },
+  neutralIconBadge: { borderWidth: 1, borderColor: '#CBD5E1' },
   resultHeaderText: {
     flex: 1,
   },
@@ -975,6 +1040,7 @@ const styles = StyleSheet.create({
   excellentTitle: { color: theme.colors.successDark },
   goodTitle: { color: theme.colors.primaryDark },
   retryTitle: { color: theme.colors.errorDark },
+  neutralTitle: { color: '#334155' },
   scorePill: {
     backgroundColor: theme.colors.surface,
     borderRadius: theme.borderRadius.pill,
@@ -1005,12 +1071,32 @@ const styles = StyleSheet.create({
   },
   goodHintBox: { borderColor: theme.colors.primarySoft },
   retryHintBox: { borderColor: theme.colors.errorSoft },
+  neutralHintBox: { borderColor: '#CBD5E1' },
   hintText: {
     color: theme.colors.textPrimary,
     fontFamily: theme.typography.fonts.regular,
     fontSize: theme.typography.sizes.sm,
     writingDirection: 'rtl',
     textAlign: 'right',
+  },
+  skipBox: {
+    gap: theme.spacing.xs + 2,
+  },
+  skipButton: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs + 2,
+    borderRadius: theme.borderRadius.pill,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+  },
+  skipButtonText: {
+    color: theme.colors.primaryDark,
+    fontFamily: theme.typography.fonts.regular,
+    fontSize: theme.typography.sizes.xs + 1,
+    fontWeight: '700',
+    writingDirection: 'rtl',
   },
   detailsText: {
     color: theme.colors.textSecondary,

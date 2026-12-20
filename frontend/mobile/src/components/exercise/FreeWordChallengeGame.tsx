@@ -20,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AntiFrustrationAction,
   FreeWordChallengePrompt,
   FreeWordChallengeTrope,
 } from '@taamim/shared-types';
@@ -31,6 +32,7 @@ import {
 } from '../../constants/motion';
 import { getTropeAssets } from '../../constants/tropeAssets';
 import { useAuth } from '../../context/AuthContext';
+import { useAdaptiveLearning } from '../../hooks/useAdaptiveLearning';
 import { theme } from '../../theme';
 import { useLessonTypography } from '../../theme/useLessonTypography';
 import { fetchTaamimCatalogCached } from '../../utils/audioPrefetcher';
@@ -207,6 +209,7 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
   startInPractice = false,
 }) => {
   const { user, syncUserStats, completedLessonKeys = [], completedParts = {} } = useAuth();
+  const { recordAttempt, getRetryGuidance } = useAdaptiveLearning();
   const { heading, body } = useLessonTypography();
   const reducedMotion = useReducedMotion();
 
@@ -229,6 +232,7 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
   const [showConfetti, setShowConfetti] = useState(false);
   const [passedCount, setPassedCount] = useState(0);
   const [attemptsCount, setAttemptsCount] = useState(0);
+  const [retryAction, setRetryAction] = useState<AntiFrustrationAction | null>(null);
 
   useEffect(() => {
     if (initialTropes && initialTropes.length > 0) {
@@ -322,10 +326,28 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
 
   const handleEvaluated = (result: EvaluationResult) => {
     setAttemptsCount((count) => count + 1);
+    const tier = resolveFeedbackTier(result);
+    if (current) {
+      const updated = recordAttempt({
+        tropeId: current.nameHebrew,
+        gameType: 'free_word',
+        isCorrect: result.isPassed,
+        feedbackTier: tier,
+        primaryIssue: result.primaryIssue,
+        responseTimeMs: result.responseTimeMs,
+        accuracyScore: result.accuracyScore,
+      });
+      setRetryAction(
+        result.isPassed
+          ? null
+          : getRetryGuidance(current.nameHebrew, result.primaryIssue, false, updated),
+      );
+    }
+
     if (result.isPassed) {
       setPassedCount((count) => count + 1);
       setStreak((prev) => prev + 1);
-      if (resolveFeedbackTier(result) === 'excellent') {
+      if (tier === 'excellent') {
         const nextExcellent = excellentStreak + 1;
         setExcellentStreak(nextExcellent);
         if (nextExcellent === 3 || nextExcellent === 5) {
@@ -345,8 +367,9 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
 
   const handleNextTrope = () => {
     setShowReminder(false);
+    setRetryAction(null);
     setRoundIndex((r) => r + 1);
-    setCurrentIndex((idx) => (idx + 1) % pool.length);
+    setCurrentIndex((idx) => (idx + 1) % Math.max(1, pool.length));
   };
 
   return (
@@ -578,6 +601,8 @@ export const FreeWordChallengeGame: React.FC<FreeWordChallengeGameProps> = ({
               challengeMode="free_word"
               customWordHebrew={normalizedWord || undefined}
               durationMs={current.durationMs ?? 2000}
+              retryAction={retryAction}
+              onSkipAfterRetries={pool.length > 1 ? handleNextTrope : undefined}
               onEvaluated={handleEvaluated}
             />
 

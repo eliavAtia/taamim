@@ -259,4 +259,38 @@ describe('VoicePracticePanel', () => {
       expect(getByLabelText('השמעת הדוגמה')).toBeTruthy();
     });
   });
+
+  it('renders a calm neutral card without 0% badge when primaryIssue is too_short', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        attemptId: 'attempt-short',
+        accuracyScore: 0,
+        pitchAccuracy: 0,
+        timingAccuracy: 0,
+        isPassed: false,
+        feedbackTier: 'retry',
+        primaryIssue: 'too_short',
+        refinementHintHebrew: 'נסה לשיר את הטעם במלואו ובקול ברור קרוב יותר למיקרופון.',
+        feedbackHebrew: 'לא זוהה קול ברור או מספק. נסה לשיר את הטעם במלואו קרוב יותר למיקרופון.',
+        xpEarned: 0,
+      }),
+    });
+
+    const { getByLabelText, getByTestId, getByText, queryByText } = await render(
+      <VoicePracticePanel userId="user-david" referenceRecordingId="taam-sound-atnah" />,
+    );
+
+    await fireEvent.press(getByLabelText('התחלת הקלטת הטעם'));
+    await waitFor(() => expect(mockRecord).toHaveBeenCalledTimes(1));
+    await fireEvent.press(getByLabelText('עצירת הקלטה ושליחה לבדיקה'));
+
+    await waitFor(() => {
+      expect(getByTestId('voice-result-tier').props.children).toBe('לא נקלט מספיק קול');
+      expect(getByText('נסה לשיר את הטעם במלואו ובקול ברור קרוב יותר למיקרופון.')).toBeTruthy();
+      expect(queryByText('0%')).toBeNull();
+      expect(queryByText('💪 כמעט! ננסה שוב')).toBeNull();
+      expect(queryByText(/דיוק צליל 0%/)).toBeNull();
+    });
+  });
 });
